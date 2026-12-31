@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiMenu, FiX, FiSend } from 'react-icons/fi';
 import {
-  LANDING_BRAND,
   LANDING_HEADER_LOGINS,
   LANDING_NAV,
 } from '../../../config/landing.config';
 import { resolvePublicAssetUrl } from '../../../config/company-settings.config';
+import { useCompanyBrand } from '../../organization/CompanyRuntime';
 
 export default function LandingHeader({ companyName, logoUrl }) {
+  const brand = useCompanyBrand();
   const [solid, setSolid] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -24,8 +25,8 @@ export default function LandingHeader({ companyName, logoUrl }) {
     return () => { document.body.style.overflow = ''; };
   }, [menuOpen]);
 
-  const name = companyName || LANDING_BRAND.name;
-  const logo = resolvePublicAssetUrl(logoUrl);
+  const name = companyName || brand.name;
+  const logo = logoUrl ? resolvePublicAssetUrl(logoUrl) : brand.logoUrl;
 
   return (
     <header className={`landing-header ${solid ? 'landing-header--solid' : ''}`}>
@@ -34,7 +35,7 @@ export default function LandingHeader({ companyName, logoUrl }) {
           {logo ? (
             <img src={logo} alt="" className="landing-brand__logo" />
           ) : (
-            <span className="landing-brand__mark" aria-hidden>3i</span>
+            <span className="landing-brand__mark" aria-hidden>{brand.initials}</span>
           )}
           <span className="landing-brand__name">{name}</span>
         </Link>

@@ -33,25 +33,61 @@ async function assertCountryInTenant(countryId, companyId) {
 export const organizationService = {
   getPublicCompany: async () => {
     const brand = await getCompanyBrandInfo();
-    const branches = await prisma.branch.findMany({
-      where: { companyId: brand.id, deletedAt: null, isActive: true },
-      select: {
-        id: true,
-        name: true,
-        code: true,
-        email: true,
-        phone: true,
-        addressLine1: true,
-        addressLine2: true,
-        city: true,
-        state: true,
-        postalCode: true,
-      },
-      orderBy: { name: 'asc' },
-    });
+    const companyFilter = brand.id && brand.id !== 'default'
+      ? { companyId: brand.id, deletedAt: null, isActive: true }
+      : { deletedAt: null, isActive: true };
+
+    const [branches, destinations, coursesCount, partnersCount] = await Promise.all([
+      prisma.branch.findMany({
+        where: companyFilter,
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          email: true,
+          phone: true,
+          addressLine1: true,
+          addressLine2: true,
+          city: true,
+          state: true,
+          postalCode: true,
+        },
+        orderBy: { name: 'asc' },
+      }),
+      prisma.country.findMany({
+        where: companyFilter,
+        select: { id: true, name: true, code: true },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        take: 12,
+      }).catch(() => []),
+      prisma.course.count({ where: companyFilter }).catch(() => 0),
+      prisma.partner.count({ where: companyFilter }).catch(() => 0),
+    ]);
+
+    const raw = brand.rawSettings && typeof brand.rawSettings === 'object' ? brand.rawSettings : {};
+    const publicSettings = {
+      primaryColour: raw.primaryColour || null,
+      secondaryColour: raw.secondaryColour || null,
+      headerColour: raw.headerColour || null,
+      fontColour: raw.fontColour || null,
+      portalTitle: raw.portalTitle || null,
+      portalSubtitle: raw.portalSubtitle || null,
+      favicon: raw.favicon || brand.favicon || null,
+    };
+
+    const { bankAccountNo: _ba, bankIfsc: _bi, rawSettings: _rs, ...safeBrand } = brand;
     return {
-      ...brand,
+      ...safeBrand,
+      settings: publicSettings,
       branches,
+      destinations,
+      liveStats: {
+        branchesCount: branches.length,
+        countriesCount: destinations.length,
+        coursesCount,
+        partnersCount,
+        syncedAt: new Date().toISOString(),
+      },
     };
   },
 

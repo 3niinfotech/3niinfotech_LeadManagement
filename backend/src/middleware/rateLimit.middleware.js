@@ -23,3 +23,12 @@ export const authLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+/** Public form submission limiter (contact / consultation / application forms) */
+export const publicFormLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: isDev ? 5_000 : 30,
+  message: { success: false, message: 'Too many submissions, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+

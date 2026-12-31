@@ -1,11 +1,11 @@
 import { ROUTES } from './routes';
 
-/** Public landing — brand defaults (tenant logo/name can override via props/runtime later) */
+/** Public landing — fallback metadata only (live branding comes from useCompanyBrand / /admin/master/company) */
 export const LANDING_BRAND = {
-  name: '3ni Infotech',
-  productName: 'VisaERP',
-  legalName: '3ni Infotech',
-  supportEmail: 'support@3niinfotech.com',
+  name: 'CRM',
+  productName: 'CRM',
+  legalName: 'CRM',
+  supportEmail: '',
 };
 
 export const LANDING_LOGIN = {

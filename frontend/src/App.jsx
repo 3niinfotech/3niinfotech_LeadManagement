@@ -25,9 +25,11 @@ import { PORTALS } from './config/portal.config';
 import { useSocket } from './hooks/useSocket';
 import ReminderAlertHost from './components/layout/ReminderAlertHost';
 import DocumentTitleManager from './components/common/DocumentTitleManager';
+import { CompanyRuntimeProvider } from './features/organization/CompanyRuntime';
 import { lazyImport } from './utils/lazyImport';
 
 const LandingPage = lazyImport(() => import('./pages/landing/LandingPage'));
+const AboutPage = lazyImport(() => import('./pages/landing/AboutPage'));
 const AuthLoginForm = lazyImport(() => import('./components/auth/AuthLoginForm'));
 const StudentRegisterPage = lazyImport(() => import('./pages/auth/StudentRegisterPage'));
 const StudentForgotPasswordPage = lazyImport(() => import('./pages/auth/StudentForgotPasswordPage'));
@@ -555,11 +557,11 @@ function AppRoutes() {
         } />
       </Route>
 
-      {/* Website archived at /website for future use */}
+      {/* Default root & /website open the responsive Landing Page directly */}
+      <Route path="/" element={<Suspense fallback={<GlobalLoader />}><LandingPage /></Suspense>} />
+      <Route path="/about" element={<Suspense fallback={<GlobalLoader />}><AboutPage /></Suspense>} />
       <Route path="/website" element={<Suspense fallback={<GlobalLoader />}><LandingPage /></Suspense>} />
-      {/* Root & Fallback open the CRM Login or Dashboard directly */}
-      <Route path="/" element={<RoleHomeRedirect />} />
-      <Route path="*" element={<RoleHomeRedirect />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }
@@ -575,14 +577,16 @@ function AppShell() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
-        <DocumentTitleManager />
-        <AuthInitGate>
-          <FeatureBootstrap />
-          <AssignmentHeartbeat />
-          <AppRoutes />
-          <ToastProvider />
-          <ReminderAlertHost />
-        </AuthInitGate>
+        <CompanyRuntimeProvider>
+          <DocumentTitleManager />
+          <AuthInitGate>
+            <FeatureBootstrap />
+            <AssignmentHeartbeat />
+            <AppRoutes />
+            <ToastProvider />
+            <ReminderAlertHost />
+          </AuthInitGate>
+        </CompanyRuntimeProvider>
       </BrowserRouter>
     </ErrorBoundary>
   );

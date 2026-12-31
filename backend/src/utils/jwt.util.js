@@ -18,10 +18,13 @@ export const extractToken = (req) => {
   if (authHeader?.startsWith('Bearer ')) {
     return authHeader.slice(7);
   }
-  // Allow ?access_token= for <img>/<iframe> on /uploads (no Authorization header)
-  const queryToken = req.query?.access_token || req.query?.token;
-  if (typeof queryToken === 'string' && queryToken.trim()) {
-    return queryToken.trim();
+  // Only permit ?access_token= on /uploads static file fetches (avoid leaking JWTs in API query logs)
+  const reqPath = String(req.originalUrl || req.url || '');
+  if (reqPath.startsWith('/uploads')) {
+    const queryToken = req.query?.access_token || req.query?.token;
+    if (typeof queryToken === 'string' && queryToken.trim()) {
+      return queryToken.trim();
+    }
   }
   return req.cookies?.accessToken || null;
 };

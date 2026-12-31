@@ -7,12 +7,12 @@ export const createPaymentProof = asyncHandler(async (req, res) => {
 });
 
 export const getPaymentProofs = asyncHandler(async (req, res) => {
-  const proofs = await paymentProofService.getAll(req.query);
+  const proofs = await paymentProofService.getAll(req.query, req.user);
   sendSuccess(res, proofs);
 });
 
 export const getPaymentProof = asyncHandler(async (req, res) => {
-  const proof = await paymentProofService.getById(req.params.id);
+  const proof = await paymentProofService.getById(req.params.id, req.user);
   sendSuccess(res, proof);
 });
 

@@ -7,12 +7,12 @@ export const requestRefund = asyncHandler(async (req, res) => {
 });
 
 export const getRefunds = asyncHandler(async (req, res) => {
-  const refunds = await refundService.getAll(req.query);
+  const refunds = await refundService.getAll(req.query, req.user);
   sendSuccess(res, refunds);
 });
 
 export const getRefund = asyncHandler(async (req, res) => {
-  const refund = await refundService.getById(req.params.id);
+  const refund = await refundService.getById(req.params.id, req.user);
   sendSuccess(res, refund);
 });
 

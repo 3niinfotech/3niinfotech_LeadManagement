@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   FiPlus,
   FiCheck,
@@ -9,26 +9,48 @@ import {
   FiRefreshCw,
   FiCheckCircle,
 } from 'react-icons/fi';
+import ModulePageCard from '../../../components/layout/ModulePageLayout';
+import ModuleToolbar, {
+  ModuleToolbarSearch,
+  ModuleToolbarActions,
+} from '../../../components/layout/ModuleToolbar';
+import DataGrid from '../../../components/table/DataGrid';
+import { createAvatarColumn, createActionsColumn } from '../../../components/table/grid.columns';
 import Button from '../../../components/ui/Button';
+import Badge from '../../../components/ui/Badge';
 import Modal from '../../../components/ui/Modal';
 import Input from '../../../components/ui/Input';
-import Avatar from '../../../components/ui/Avatar';
-import GlobalLoader from '../../../components/ui/GlobalLoader';
-import EmptyState from '../../../components/ui/EmptyState';
-import SummaryStatBar from '../../../components/ui/SummaryStatBar';
 import SearchInput from '../../../components/ui/SearchInput';
 import { apiGet, apiPost } from '../../../api/apiClient';
 import toastService from '../../../services/toast/toast.service';
 import alertService from '../../../services/alert/alert.service';
-import { formatMoney } from '../config/feesConstants';
+import { formatMoney, formatPaymentMode, formatFeeDate } from '../config/feesConstants';
+
+const centerCell = 'crm-grid-cell crm-grid-cell--center';
+const centerHeader = 'crm-grid-header-cell crm-grid-header-cell--center';
+
+function studentFullName(row) {
+  return [row?.student?.firstName, row?.student?.lastName].filter(Boolean).join(' ') || 'Student';
+}
+
+function refundStatusTone(status) {
+  if (status === 'PAID') return 'success';
+  if (status === 'APPROVED') return 'info';
+  if (status === 'REJECTED') return 'danger';
+  return 'warning';
+}
 
 export default function RefundsTab() {
   const [refunds, setRefunds] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // Disbursement Modal
+  const [disburseTarget, setDisburseTarget] = useState(null);
+  const [disburseTxRef, setDisburseTxRef] = useState('');
 
   // Form states
   const [students, setStudents] = useState([]);
@@ -39,25 +61,22 @@ export default function RefundsTab() {
   const [reason, setReason] = useState('');
   const [refundMethod, setRefundMethod] = useState('BANK_TRANSFER');
 
-  const loadRefunds = async () => {
+  const loadRefunds = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await apiGet('/refunds', {
-        status: statusFilter !== 'ALL' ? statusFilter : undefined,
-      });
+      const res = await apiGet('/refunds');
       setRefunds(res?.data || []);
     } catch {
       setRefunds([]);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadRefunds();
-  }, [statusFilter]);
+  }, [loadRefunds]);
 
-  // Load students for modal
   useEffect(() => {
     if (createOpen) {
       apiGet('/students', { limit: 100 })
@@ -66,7 +85,6 @@ export default function RefundsTab() {
     }
   }, [createOpen]);
 
-  // When student selected, load invoices
   useEffect(() => {
     if (selectedStudentId) {
       apiGet('/invoices', { studentId: selectedStudentId, limit: 50 })
@@ -89,7 +107,7 @@ export default function RefundsTab() {
       return;
     }
     const numAmount = Number(amount);
-    if (isNaN(numAmount) || numAmount <= 0) {
+    if (Number.isNaN(numAmount) || numAmount <= 0) {
       toastService.warning('Enter a valid refund amount');
       return;
     }
@@ -120,10 +138,10 @@ export default function RefundsTab() {
     }
   };
 
-  const handleApprove = async (refund) => {
+  const handleApprove = useCallback(async (refund) => {
     const ok = await alertService.confirm({
       title: 'Approve Refund Request',
-      text: `Approve refund of ${formatMoney(refund.amount, refund.invoice?.currency)} for ${refund.student?.firstName} ${refund.student?.lastName}?`,
+      text: `Approve refund of ${formatMoney(refund.amount, refund.invoice?.currency)} for ${studentFullName(refund)}?`,
       confirmButtonText: 'Yes, Approve',
     });
     if (!ok) return;
@@ -135,30 +153,65 @@ export default function RefundsTab() {
     } catch (err) {
       toastService.error(err?.response?.data?.message || err?.message || 'Approval failed');
     }
-  };
+  }, [loadRefunds]);
 
-  const handleDisburse = async (refund) => {
-    const txRef = prompt('Enter Bank Transaction / Cheque / UTR Reference for this disbursement:');
-    if (!txRef || !txRef.trim()) return;
+  const handleDisburseSubmit = async (e) => {
+    e.preventDefault();
+    if (!disburseTarget || !disburseTxRef.trim()) {
+      toastService.warning('Transaction / UTR reference is required');
+      return;
+    }
 
     try {
-      await apiPost(`/refunds/${refund.id}/disburse`, {
-        refundTxRef: txRef.trim(),
-        refundMethod: refund.refundMethod || 'BANK_TRANSFER',
+      setSubmitting(true);
+      await apiPost(`/refunds/${disburseTarget.id}/disburse`, {
+        refundTxRef: disburseTxRef.trim(),
+        refundMethod: disburseTarget.refundMethod || 'BANK_TRANSFER',
       });
       toastService.success('Refund disbursed and posted as debit to the ledger');
+      setDisburseTarget(null);
+      setDisburseTxRef('');
       loadRefunds();
     } catch (err) {
       toastService.error(err?.response?.data?.message || err?.message || 'Disbursement failed');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  // Filter refunds by search query client-side
+  const totalCount = refunds.length;
+  const pendingCount = useMemo(() => refunds.filter((r) => r.status === 'PENDING').length, [refunds]);
+  const approvedCount = useMemo(() => refunds.filter((r) => r.status === 'APPROVED').length, [refunds]);
+  const paidCount = useMemo(() => refunds.filter((r) => r.status === 'PAID').length, [refunds]);
+  const rejectedCount = useMemo(() => refunds.filter((r) => r.status === 'REJECTED').length, [refunds]);
+  const paidAmount = useMemo(
+    () => refunds.filter((r) => r.status === 'PAID').reduce((sum, r) => sum + Number(r.amount || 0), 0),
+    [refunds],
+  );
+
+  const statItems = useMemo(() => [
+    { key: 'total', label: 'Total Requests', value: totalCount, filterValue: null, icon: FiRotateCcw, tone: 'neutral' },
+    { key: 'pending', label: 'Pending Review', value: pendingCount, filterValue: 'PENDING', icon: FiClock, tone: 'warning' },
+    { key: 'approved', label: 'Approved', value: approvedCount, filterValue: 'APPROVED', icon: FiCheckCircle, tone: 'info' },
+    { key: 'paid', label: 'Disbursed', value: paidCount, filterValue: 'PAID', icon: FiDollarSign, tone: 'success' },
+    { key: 'rejected', label: 'Rejected', value: rejectedCount, filterValue: 'REJECTED', icon: FiX, tone: 'danger' },
+    {
+      key: 'paid_metric',
+      label: 'Total Disbursed',
+      value: formatMoney(paidAmount),
+      filterValue: 'PAID',
+      icon: FiDollarSign,
+      tone: 'primary',
+      share: false,
+    },
+  ], [totalCount, pendingCount, approvedCount, paidCount, rejectedCount, paidAmount]);
+
   const filteredRefunds = useMemo(() => {
-    if (!searchQuery.trim()) return refunds;
     const q = searchQuery.toLowerCase().trim();
     return refunds.filter((r) => {
-      const sName = `${r.student?.firstName || ''} ${r.student?.lastName || ''}`.toLowerCase();
+      if (statusFilter && r.status !== statusFilter) return false;
+      if (!q) return true;
+      const sName = studentFullName(r).toLowerCase();
       const sCode = (r.student?.studentCode || '').toLowerCase();
       const refNo = (r.refundNo || '').toLowerCase();
       const invNo = (r.invoice?.invoiceNo || '').toLowerCase();
@@ -171,303 +224,229 @@ export default function RefundsTab() {
         reasonText.includes(q)
       );
     });
-  }, [refunds, searchQuery]);
+  }, [refunds, statusFilter, searchQuery]);
 
-  // Statistics calculation
-  const totalCount = refunds.length;
-  const pendingCount = refunds.filter((r) => r.status === 'PENDING').length;
-  const approvedCount = refunds.filter((r) => r.status === 'APPROVED').length;
-  const paidCount = refunds.filter((r) => r.status === 'PAID').length;
-  const rejectedCount = refunds.filter((r) => r.status === 'REJECTED').length;
-  const paidAmount = refunds
-    .filter((r) => r.status === 'PAID')
-    .reduce((sum, r) => sum + Number(r.amount || 0), 0);
-
-  const statItems = useMemo(
-    () => [
-      {
-        id: 'ALL',
-        label: 'Total Requests',
-        value: totalCount,
-        icon: FiRotateCcw,
-        tone: 'neutral',
+  const columns = useMemo(() => [
+    {
+      field: 'refundNo',
+      headerName: 'Refund No',
+      width: 140,
+      cellRenderer: (p) => (
+        <span className="font-mono text-[11px] font-semibold text-text tabular-nums">{p.value || '—'}</span>
+      ),
+      cellClass: centerCell,
+      headerClass: centerHeader,
+    },
+    createAvatarColumn({
+      nameGetter: studentFullName,
+      width: 48,
+      headerClass: centerHeader,
+      cellClass: `${centerCell} crm-grid-avatar-cell`,
+    }),
+    {
+      colId: 'student',
+      headerName: 'Student',
+      minWidth: 140,
+      flex: 1,
+      valueGetter: (p) => studentFullName(p.data),
+      cellRenderer: (p) => (
+        <span className="font-semibold text-text truncate" title={studentFullName(p.data)}>
+          {studentFullName(p.data)}
+        </span>
+      ),
+      cellClass: centerCell,
+      headerClass: centerHeader,
+    },
+    {
+      colId: 'invoiceLink',
+      headerName: 'Invoice Ref',
+      width: 132,
+      valueGetter: (p) => p.data?.invoice?.invoiceNo || 'General',
+      cellRenderer: (p) => (
+        p.data?.invoice?.invoiceNo ? (
+          <span className="font-mono text-[11px] font-semibold text-text">{p.data.invoice.invoiceNo}</span>
+        ) : (
+          <span className="text-[11px] italic text-text-muted">General</span>
+        )
+      ),
+      cellClass: centerCell,
+      headerClass: centerHeader,
+    },
+    {
+      field: 'amount',
+      headerName: 'Amount',
+      width: 105,
+      valueGetter: (p) => `-${formatMoney(p.data?.amount, p.data?.invoice?.currency)}`,
+      cellClass: `${centerCell} font-bold tabular-nums text-rose-600 dark:text-rose-400`,
+      headerClass: centerHeader,
+    },
+    {
+      field: 'refundMethod',
+      headerName: 'Method',
+      width: 112,
+      valueGetter: (p) => formatPaymentMode(p.data?.refundMethod),
+      cellClass: `${centerCell} text-xs font-medium text-text`,
+      headerClass: centerHeader,
+    },
+    {
+      field: 'reason',
+      headerName: 'Reason',
+      minWidth: 170,
+      flex: 1.2,
+      cellRenderer: (p) => (
+        <span className="text-text-secondary truncate" title={p.value || ''}>{p.value || '—'}</span>
+      ),
+      cellClass: centerCell,
+      headerClass: centerHeader,
+    },
+    {
+      field: 'createdAt',
+      headerName: 'Requested',
+      width: 105,
+      valueFormatter: (p) => formatFeeDate(p.value),
+      cellClass: `${centerCell} text-text-muted tabular-nums text-[11px]`,
+      headerClass: centerHeader,
+    },
+    {
+      field: 'status',
+      headerName: 'Status',
+      width: 96,
+      cellRenderer: (p) => (
+        <div className="flex items-center justify-center w-full">
+          <Badge color={refundStatusTone(p.value)}>{p.value}</Badge>
+        </div>
+      ),
+      cellClass: centerCell,
+      headerClass: centerHeader,
+    },
+    createActionsColumn({
+      width: 145,
+      pinned: null,
+      headerClass: centerHeader,
+      cellClass: `${centerCell} crm-grid-actions-cell`,
+      cellRenderer: ({ data }) => {
+        if (!data) return null;
+        if (data.status === 'PENDING') {
+          return (
+            <Button size="xs" variant="primary" icon={FiCheck} onClick={() => handleApprove(data)}>
+              Approve
+            </Button>
+          );
+        }
+        if (data.status === 'APPROVED') {
+          return (
+            <Button
+              size="xs"
+              variant="primary"
+              icon={FiDollarSign}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              onClick={() => {
+                setDisburseTarget(data);
+                setDisburseTxRef('');
+              }}
+            >
+              Disburse
+            </Button>
+          );
+        }
+        return (
+          <span className="font-mono text-[10.5px] text-emerald-600 dark:text-emerald-400 truncate" title={data.refundTxRef || ''}>
+            Txn: {data.refundTxRef || 'Settled'}
+          </span>
+        );
       },
-      {
-        id: 'PENDING',
-        label: 'Pending Review',
-        value: pendingCount,
-        icon: FiClock,
-        tone: 'warning',
-      },
-      {
-        id: 'APPROVED',
-        label: 'Approved (Ready)',
-        value: approvedCount,
-        icon: FiCheckCircle,
-        tone: 'info',
-      },
-      {
-        id: 'PAID',
-        label: 'Paid & Disbursed',
-        value: paidCount,
-        icon: FiDollarSign,
-        tone: 'success',
-      },
-      {
-        id: 'REJECTED',
-        label: 'Rejected',
-        value: rejectedCount,
-        icon: FiX,
-        tone: 'danger',
-      },
-      {
-        id: 'PAID_METRIC',
-        label: 'Total Disbursed',
-        value: formatMoney(paidAmount),
-        icon: FiDollarSign,
-        tone: 'primary',
-        share: false,
-        subtext: 'Debited from Ledger',
-      },
-    ],
-    [totalCount, pendingCount, approvedCount, paidCount, rejectedCount, paidAmount]
-  );
+    }),
+  ], [handleApprove]);
 
   return (
-    <div className="space-y-4">
-      {/* ── KPI Stat Summary Bar ── */}
-      <SummaryStatBar
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+      <ModulePageCard.Stats
         items={statItems}
         activeFilter={statusFilter}
-        onSelect={(id) => {
-          if (id === 'PAID_METRIC') {
-            setStatusFilter('PAID');
-          } else {
-            setStatusFilter(id);
-          }
-        }}
+        onSelect={setStatusFilter}
         loading={loading && refunds.length === 0}
         ariaLabel="Refund status filters"
+        layout="grid"
       />
 
-      {/* ── Search & Filter Toolbar ── */}
-      <div className="p-3 bg-card rounded-xl border border-border shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        <div className="flex-1 max-w-md">
-          <SearchInput
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search student, refund no, or reason..."
-            size="sm"
-          />
-        </div>
+      <ModulePageCard.Toolbar>
+        <ModuleToolbar>
+          <ModuleToolbarSearch>
+            <SearchInput
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search student, refund no, or reason..."
+              size="sm"
+            />
+          </ModuleToolbarSearch>
 
-        <div className="flex items-center gap-2 flex-wrap justify-between md:justify-end">
-          <div className="flex items-center gap-1 bg-slate-100/80 dark:bg-slate-900/60 p-1 rounded-lg border border-border">
-            {[
-              { id: 'ALL', label: 'All', count: totalCount },
-              { id: 'PENDING', label: 'Pending', count: pendingCount },
-              { id: 'APPROVED', label: 'Approved', count: approvedCount },
-              { id: 'PAID', label: 'Paid', count: paidCount },
-              { id: 'REJECTED', label: 'Rejected', count: rejectedCount },
-            ].map(({ id, label, count }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setStatusFilter(id)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-all ${
-                  statusFilter === id
-                    ? 'bg-white dark:bg-slate-800 text-primary-600 dark:text-primary-300 shadow-xs font-bold'
-                    : 'text-text-muted hover:text-text'
-                }`}
-              >
-                <span>{label}</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                    statusFilter === id
-                      ? 'bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300'
-                      : 'bg-slate-200 dark:bg-slate-800 text-text-muted'
-                  }`}
-                >
-                  {count}
-                </span>
-              </button>
-            ))}
-          </div>
+          <ModuleToolbarActions>
+            <div className="flex items-center gap-1 bg-slate-100/80 dark:bg-slate-900/60 p-1 rounded-lg border border-border">
+              {[
+                { id: null, label: 'All', count: totalCount },
+                { id: 'PENDING', label: 'Pending', count: pendingCount },
+                { id: 'APPROVED', label: 'Approved', count: approvedCount },
+                { id: 'PAID', label: 'Paid', count: paidCount },
+                { id: 'REJECTED', label: 'Rejected', count: rejectedCount },
+              ].map(({ id, label, count }) => {
+                const active = statusFilter === id;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => setStatusFilter(id)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-all ${
+                      active
+                        ? 'bg-card-bg text-primary-600 dark:text-primary-300 shadow-xs font-bold'
+                        : 'text-text-muted hover:text-text'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <span className="text-[10px] px-1.5 rounded-full font-bold bg-slate-200/80 dark:bg-slate-800 text-text-muted">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-          <Button
-            size="sm"
-            variant="outline"
-            icon={FiRefreshCw}
-            onClick={loadRefunds}
-            loading={loading}
-            className="shrink-0"
-          >
-            Refresh
-          </Button>
+            <Button size="sm" variant="outline" icon={FiRefreshCw} onClick={loadRefunds} loading={loading}>
+              Refresh
+            </Button>
 
-          <Button
-            size="sm"
-            variant="primary"
-            icon={FiPlus}
-            onClick={() => setCreateOpen(true)}
-            className="shrink-0"
-          >
-            Request Refund
-          </Button>
-        </div>
-      </div>
+            <Button size="sm" variant="primary" icon={FiPlus} onClick={() => setCreateOpen(true)}>
+              Request Refund
+            </Button>
+          </ModuleToolbarActions>
+        </ModuleToolbar>
+      </ModulePageCard.Toolbar>
 
-      {/* ── Enterprise Data Table / Card ── */}
-      <div className="bg-card rounded-xl border border-border overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-slate-50/90 dark:bg-slate-900/70 text-text-muted uppercase text-[10px] font-bold tracking-wider border-b border-border">
-                <th className="py-3 px-4">Refund No</th>
-                <th className="py-3 px-3">Student / Candidate</th>
-                <th className="py-3 px-3">Invoice Link</th>
-                <th className="py-3 px-3">Refund Amount</th>
-                <th className="py-3 px-3">Reason &amp; Method</th>
-                <th className="py-3 px-3">Request Date</th>
-                <th className="py-3 px-3">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {filteredRefunds.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-16 px-4 text-center">
-                    <EmptyState
-                      icon={FiRotateCcw}
-                      title={
-                        searchQuery
-                          ? 'No matching refund requests found'
-                          : statusFilter !== 'ALL'
-                          ? `No ${statusFilter.toLowerCase()} refunds`
-                          : 'No refund records found'
-                      }
-                      description={
-                        searchQuery
-                          ? 'Try refining your search terms or clearing filters.'
-                          : 'Fee refund requests and settlements will appear here.'
-                      }
-                      actionLabel="+ Request Refund"
-                      onAction={() => setCreateOpen(true)}
-                    />
-                  </td>
-                </tr>
-              ) : (
-                filteredRefunds.map((r) => {
-                  const sName =
-                    [r.student?.firstName, r.student?.lastName].filter(Boolean).join(' ') ||
-                    'Student';
-                  return (
-                    <tr
-                      key={r.id}
-                      className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors"
-                    >
-                      <td className="py-3 px-4 font-mono font-bold text-text">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">
-                          {r.refundNo}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-2.5">
-                          <Avatar name={sName} size="xs" />
-                          <div>
-                            <span className="font-bold text-text block leading-tight">
-                              {sName}
-                            </span>
-                            <span className="font-mono text-[10px] text-text-muted">
-                              {r.student?.studentCode || 'N/A'}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 font-mono text-text-muted">
-                        {r.invoice?.invoiceNo ? (
-                          <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-medium text-text">
-                            {r.invoice.invoiceNo}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] italic text-text-muted">General Refund</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 font-bold text-rose-600 dark:text-rose-400 tabular-nums text-sm">
-                        -{formatMoney(r.amount, r.invoice?.currency)}
-                      </td>
-                      <td className="py-3 px-3 max-w-xs">
-                        <span className="font-medium text-text block truncate" title={r.reason}>
-                          {r.reason}
-                        </span>
-                        <span className="text-[10px] text-text-muted block">
-                          Method: {r.refundMethod?.replace('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-text-muted">
-                        <span className="block font-medium text-text">
-                          {new Date(r.createdAt).toLocaleDateString('en-IN', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                          })}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                            r.status === 'PAID'
-                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
-                              : r.status === 'APPROVED'
-                              ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border-blue-200 dark:border-blue-800/60'
-                              : r.status === 'REJECTED'
-                              ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 border-rose-200 dark:border-rose-800/60'
-                              : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-800/60'
-                          }`}
-                        >
-                          {r.status === 'PENDING' && <FiClock className="w-3 h-3" />}
-                          {r.status === 'APPROVED' && <FiCheck className="w-3 h-3" />}
-                          {r.status === 'PAID' && <FiDollarSign className="w-3 h-3" />}
-                          {r.status === 'REJECTED' && <FiX className="w-3 h-3" />}
-                          {r.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        {r.status === 'PENDING' && (
-                          <Button
-                            size="xs"
-                            variant="primary"
-                            icon={FiCheck}
-                            onClick={() => handleApprove(r)}
-                          >
-                            Approve
-                          </Button>
-                        )}
-                        {r.status === 'APPROVED' && (
-                          <Button
-                            size="xs"
-                            variant="primary"
-                            icon={FiDollarSign}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                            onClick={() => handleDisburse(r)}
-                          >
-                            Disburse
-                          </Button>
-                        )}
-                        {r.status === 'PAID' && (
-                          <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
-                            Txn: {r.refundTxRef || 'Settled'}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <ModulePageCard.Table className="flex-1 min-h-0">
+        <DataGrid
+          columns={columns}
+          rowData={filteredRefunds}
+          loading={loading}
+          pagination
+          paginationPageSize={25}
+          paginationPageSizeOptions={[10, 25, 50, 100]}
+          height="100%"
+          emptyTitle={
+            searchQuery
+              ? 'No matching refund requests found'
+              : statusFilter
+              ? `No ${statusFilter.toLowerCase()} refunds`
+              : 'No refund records found'
+          }
+          emptyDescription={
+            searchQuery
+              ? 'Try refining your search terms or clearing filters.'
+              : 'Fee refund requests and settlements will appear here.'
+          }
+          emptyActionLabel="+ Request Refund"
+          onEmptyAction={() => setCreateOpen(true)}
+          getRowId={(p) => p.data.id}
+        />
+      </ModulePageCard.Table>
 
       {/* ── Request Refund Modal ── */}
       <Modal
@@ -480,12 +459,7 @@ export default function RefundsTab() {
             <Button variant="ghost" size="sm" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleRequestRefund}
-              loading={submitting}
-            >
+            <Button variant="primary" size="sm" onClick={handleRequestRefund} loading={submitting}>
               Submit Refund Request
             </Button>
           </div>
@@ -493,13 +467,11 @@ export default function RefundsTab() {
       >
         <form onSubmit={handleRequestRefund} className="space-y-4 text-xs">
           <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Select Student *
-            </label>
+            <label className="block font-semibold text-text mb-1">Select Student *</label>
             <select
               value={selectedStudentId}
               onChange={(e) => setSelectedStudentId(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white text-xs focus:ring-1 focus:ring-primary-500"
+              className="w-full px-3 py-2 rounded-lg border border-border bg-card-bg text-text text-xs focus:ring-1 focus:ring-primary-500"
               required
             >
               <option value="">-- Choose Candidate --</option>
@@ -513,13 +485,11 @@ export default function RefundsTab() {
 
           {studentInvoices.length > 0 && (
             <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Link to Invoice (Optional)
-              </label>
+              <label className="block font-semibold text-text mb-1">Link to Invoice (Optional)</label>
               <select
                 value={selectedInvoiceId}
                 onChange={(e) => setSelectedInvoiceId(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white text-xs focus:ring-1 focus:ring-primary-500"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-card-bg text-text text-xs focus:ring-1 focus:ring-primary-500"
               >
                 <option value="">-- General / Non-Invoiced --</option>
                 {studentInvoices.map((inv) => (
@@ -532,9 +502,7 @@ export default function RefundsTab() {
           )}
 
           <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Refund Amount (INR) *
-            </label>
+            <label className="block font-semibold text-text mb-1">Refund Amount *</label>
             <Input
               type="number"
               step="0.01"
@@ -547,13 +515,11 @@ export default function RefundsTab() {
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Refund Method *
-            </label>
+            <label className="block font-semibold text-text mb-1">Refund Method *</label>
             <select
               value={refundMethod}
               onChange={(e) => setRefundMethod(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white text-xs focus:ring-1 focus:ring-primary-500"
+              className="w-full px-3 py-2 rounded-lg border border-border bg-card-bg text-text text-xs focus:ring-1 focus:ring-primary-500"
             >
               <option value="BANK_TRANSFER">Direct Bank Transfer</option>
               <option value="CHEQUE">Cheque / Demand Draft</option>
@@ -563,18 +529,54 @@ export default function RefundsTab() {
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Reason for Refund *
-            </label>
+            <label className="block font-semibold text-text mb-1">Reason for Refund *</label>
             <textarea
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               rows={3}
               placeholder="e.g. Visa rejection fee waiver or course withdrawal"
-              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white text-xs focus:ring-1 focus:ring-primary-500"
+              className="w-full px-3 py-2 rounded-lg border border-border bg-card-bg text-text text-xs focus:ring-1 focus:ring-primary-500"
               required
             />
           </div>
+        </form>
+      </Modal>
+
+      {/* ── Disburse Refund Modal ── */}
+      <Modal
+        open={Boolean(disburseTarget)}
+        onClose={() => setDisburseTarget(null)}
+        title="Disburse Refund"
+        subtitle={disburseTarget ? `${disburseTarget.refundNo} · ${studentFullName(disburseTarget)}` : undefined}
+        size="sm"
+        footer={
+          <div className="flex items-center justify-end gap-2 w-full">
+            <Button variant="ghost" size="sm" onClick={() => setDisburseTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              loading={submitting}
+              onClick={handleDisburseSubmit}
+            >
+              Confirm &amp; Post Debit
+            </Button>
+          </div>
+        }
+      >
+        <form onSubmit={handleDisburseSubmit} className="space-y-3 text-xs">
+          <label className="block font-semibold text-text">
+            Bank Transaction / Cheque / UTR Reference *
+          </label>
+          <Input
+            type="text"
+            value={disburseTxRef}
+            onChange={(e) => setDisburseTxRef(e.target.value)}
+            placeholder="e.g. REF-TX-991820"
+            required
+          />
         </form>
       </Modal>
     </div>

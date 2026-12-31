@@ -24,8 +24,7 @@ import {
   PortalEmpty,
 } from '../../components/portal/PortalUi';
 import toastService from '../../services/toast/toast.service';
-import { resolvePublicAssetUrl } from '../../config/company-settings.config';
-import { useCompanyRuntime } from '../../features/organization/CompanyRuntime';
+import { useCompanyBrand } from '../../features/organization/CompanyRuntime';
 import '../../components/portal/portal.theme.css';
 import './student-dashboard.theme.css';
 
@@ -72,7 +71,7 @@ function formatMethodName(method = '') {
 
 export default function StudentReceiptsPage() {
   const user = useSelector(selectUser);
-  const { company: runtimeCompany } = useCompanyRuntime();
+  const brand = useCompanyBrand();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedParamId = searchParams.get('id');
 
@@ -82,7 +81,7 @@ export default function StudentReceiptsPage() {
   const [loading, setLoading] = useState(true);
   const [activeReceiptId, setActiveReceiptId] = useState(null);
 
-  const company = feeCompany || runtimeCompany || {};
+  const company = feeCompany || brand || {};
 
   useEffect(() => {
     let cancelled = false;
@@ -448,8 +447,8 @@ export default function StudentReceiptsPage() {
                       <div className="crm-voucher-header-row">
                         <div className="crm-voucher-company-block">
                           <img
-                            src={company?.logo ? resolvePublicAssetUrl(company.logo) : '/assets/images/brand/logo.jpg'}
-                            alt={company?.name || 'Company Logo'}
+                            src={company?.logoUrl || brand.logoUrl}
+                            alt={company?.name || brand.name}
                             className="crm-voucher-real-logo"
                             onError={(e) => {
                               e.target.style.display = 'none';
@@ -457,16 +456,18 @@ export default function StudentReceiptsPage() {
                           />
                           <div className="crm-voucher-company-details">
                             <h2 className="crm-voucher-company-name">
-                              {company?.legalName || company?.name || '3NI INFOTECH PRIVATE LIMITED'}
+                              {company?.legalName || company?.name || brand.legalName || brand.name}
                             </h2>
                             <div className="crm-voucher-division-tag">
-                              {company?.divisionTag || company?.settings?.divisionTag || 'Overseas Education Advisory & Visa Consultancy Division'}
+                              {company?.divisionTag || company?.settings?.divisionTag || brand.divisionTag}
                             </div>
                             <div className="crm-voucher-address-line">
-                              {company?.fullAddress || [company?.addressLine1, company?.addressLine2, company?.city, company?.state, company?.postalCode].filter(Boolean).join(', ') || '101, Shivalik Plaza, SG Highway, Ahmedabad, Gujarat 380015'}
+                              {company?.fullAddress || [company?.addressLine1, company?.addressLine2, company?.city, company?.state, company?.postalCode].filter(Boolean).join(', ') || brand.fullAddress}
                             </div>
                             <div className="crm-voucher-contact-line">
-                              Tel: {company?.phone || '+91 79 1234 5678'} &nbsp;·&nbsp; {company?.email || 'info@3niinfotech.com'} &nbsp;·&nbsp; <strong>GSTIN:</strong> {company?.taxNumber || 'GSTIN24AABCU9603R1ZM'}
+                              {(company?.phone || brand.phone) && <>Tel: {company?.phone || brand.phone} &nbsp;·&nbsp; </>}
+                              {(company?.email || brand.email)}
+                              {(company?.taxNumber || brand.taxNumber) && <> &nbsp;·&nbsp; <strong>GSTIN:</strong> {company?.taxNumber || brand.taxNumber}</>}
                             </div>
                           </div>
                         </div>
@@ -659,7 +660,7 @@ export default function StudentReceiptsPage() {
 
                       <div className="crm-voucher-stamp-box">
                         <div className="crm-voucher-stamp-title">
-                          {company?.stampText || `[ ${(company?.name || '3NI INFOTECH').toUpperCase()} E-VERIFIED ]`}
+                          {company?.stampText || brand.stampText}
                         </div>
                         <div className="crm-voucher-stamp-sub">
                           Digitally signed &amp; ledger stamped<br />
@@ -669,10 +670,10 @@ export default function StudentReceiptsPage() {
 
                       <div className="crm-voucher-sign-box">
                         <div className="crm-voucher-sign-company">
-                          For <strong>{company?.legalName || company?.name || '3NI INFOTECH PRIVATE LIMITED'}</strong>
+                          For <strong>{company?.legalName || company?.name || brand.legalName || brand.name}</strong>
                         </div>
                         <div className="crm-voucher-sign-line">
-                          {company?.signatoryTitle || 'Authorized Signatory / Accounts Dept.'}
+                          {company?.signatoryTitle || brand.signatoryTitle}
                         </div>
                       </div>
                     </div>

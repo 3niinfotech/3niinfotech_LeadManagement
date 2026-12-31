@@ -9,7 +9,7 @@ import { useSelector } from 'react-redux';
 import { selectSidebarCollapsed } from '../../redux/slices/uiSlice';
 import { selectUser } from '../../redux/slices/authSlice';
 import { sidebar as sidebarTheme } from '../../theme';
-import { CompanyRuntimeProvider, useCompanyRuntime } from '../../features/organization/CompanyRuntime';
+import { useCompanyRuntime } from '../../features/organization/CompanyRuntime';
 
 function ScrollingBanner() {
   const { settings } = useCompanyRuntime();
@@ -66,9 +66,5 @@ function AppLayoutInner() {
 }
 
 export default function AppLayout() {
-  return (
-    <CompanyRuntimeProvider>
-      <AppLayoutInner />
-    </CompanyRuntimeProvider>
-  );
+  return <AppLayoutInner />;
 }

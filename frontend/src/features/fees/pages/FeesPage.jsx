@@ -226,7 +226,7 @@ export default function FeesPage() {
           subtitle="Invoicing, fee collections, payment receipts, refunds, general ledger & expenses"
           icon={FiDollarSign}
           iconColor="primary"
-          scroll={activeTab === 'invoices' ? 'contain' : 'auto'}
+          scroll={activeTab === 'dashboard' ? 'auto' : 'contain'}
           breadcrumbs={[
             { label: 'Dashboard', path: ROUTES.DASHBOARD },
             { label: 'Accounts & Finance' },
@@ -337,14 +337,15 @@ export default function FeesPage() {
                 }}
               />
             </>
-          ) : (
+          ) : activeTab === 'dashboard' ? (
             <div className="flex-1 min-h-0 overflow-y-auto p-4 w-full">
-              {activeTab === 'dashboard' && (
-                <FinancialDashboardTab
-                  onNavigateTab={handleTabChange}
-                  onOpenInvoice={(inv) => setDetailId(inv.id)}
-                />
-              )}
+              <FinancialDashboardTab
+                onNavigateTab={handleTabChange}
+                onOpenInvoice={(inv) => setDetailId(inv.id)}
+              />
+            </div>
+          ) : (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden w-full">
               {activeTab === 'proofs' && (
                 <PaymentProofsTab
                   onPaymentProcessed={(receipt) => {

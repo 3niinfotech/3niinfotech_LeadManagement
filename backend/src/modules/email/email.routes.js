@@ -1,23 +1,37 @@
 import { Router } from 'express';
-import { authenticate } from '../../middleware/auth.middleware.js';
+import { authenticate, authorize } from '../../middleware/auth.middleware.js';
+import { requirePortal } from '../../middleware/portal.middleware.js';
+import { PORTALS } from '../../config/portal.config.js';
+import { PERMISSIONS } from '../../config/permissions.js';
 import * as ctrl from './email.controller.js';
 
 const router = Router();
 
 router.use(authenticate);
+router.use(requirePortal(PORTALS.ADMIN));
 
-router.get('/status', ctrl.getStatus);
-router.put('/settings', ctrl.updateSettings);
-router.get('/recipients', ctrl.getRecipients);
-router.get('/history', ctrl.getEmailHistory);
-router.delete('/history/:id', ctrl.deleteEmailHistory);
-router.post('/preview-custom', ctrl.previewCustomEmail);
-router.post('/dispatch-custom', ctrl.dispatchCustomEmail);
-router.get('/templates', ctrl.getTemplates);
-router.get('/templates/:code', ctrl.getTemplateByCode);
-router.put('/templates/:code', ctrl.updateTemplate);
-router.post('/templates/:code/test-send', ctrl.sendTestTemplate);
-router.post('/test-send', ctrl.sendTest);
-router.get('/preview/:templateKey', ctrl.getTemplatePreview);
+const settingsView = authorize(PERMISSIONS.SETTINGS_VIEW, PERMISSIONS.SETTINGS_UPDATE);
+const settingsManage = authorize(PERMISSIONS.SETTINGS_UPDATE);
+const composeAccess = authorize(
+  PERMISSIONS.SETTINGS_VIEW,
+  PERMISSIONS.SETTINGS_UPDATE,
+  PERMISSIONS.STUDENTS_VIEW,
+  PERMISSIONS.ENQUIRIES_VIEW,
+  PERMISSIONS.LEADS_VIEW,
+);
+
+router.get('/status', settingsView, ctrl.getStatus);
+router.put('/settings', settingsManage, ctrl.updateSettings);
+router.get('/recipients', composeAccess, ctrl.getRecipients);
+router.get('/history', composeAccess, ctrl.getEmailHistory);
+router.delete('/history/:id', composeAccess, ctrl.deleteEmailHistory);
+router.post('/preview-custom', composeAccess, ctrl.previewCustomEmail);
+router.post('/dispatch-custom', composeAccess, ctrl.dispatchCustomEmail);
+router.get('/templates', settingsView, ctrl.getTemplates);
+router.get('/templates/:code', settingsView, ctrl.getTemplateByCode);
+router.put('/templates/:code', settingsManage, ctrl.updateTemplate);
+router.post('/templates/:code/test-send', settingsManage, ctrl.sendTestTemplate);
+router.post('/test-send', settingsManage, ctrl.sendTest);
+router.get('/preview/:templateKey', settingsView, ctrl.getTemplatePreview);
 
 export default router;

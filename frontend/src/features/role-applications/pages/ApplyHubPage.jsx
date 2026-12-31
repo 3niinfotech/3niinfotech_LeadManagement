@@ -3,8 +3,9 @@ import { motion } from 'framer-motion';
 import { FiArrowRight, FiBookOpen, FiBriefcase, FiUsers } from 'react-icons/fi';
 import { pageEase } from '../../../theme/pageMotion';
 import { ROUTES } from '../../../config/routes';
-import { AUTH_BRAND } from '../../../config/auth.config';
+import { useCompanyBrand } from '../../../features/organization/CompanyRuntime';
 import { APPLY_FEATURED_ROLES, APPLY_OTHER_ROLES, ROLE_APPLY_PATH } from '../../../config/role-application.config';
+import PublicSiteHeader from '../../../components/layout/PublicSiteHeader';
 import '../../../components/auth/auth.theme.css';
 import '../styles/role-applications.theme.css';
 
@@ -15,15 +16,12 @@ const ICONS = {
 };
 
 export default function ApplyHubPage() {
+  const brand = useCompanyBrand();
+
   return (
-    <div className="auth-portal-page role-apply-page">
-      <div className="auth-portal-page__top">
-        <Link to={ROUTES.LANDING} className="auth-portal-page__brand">
-          <span className="auth-portal-page__brand-mark">3ni</span>
-          <span className="auth-portal-page__brand-name">{AUTH_BRAND.productName}</span>
-        </Link>
-        <Link to={ROUTES.LOGIN_ADMIN} className="auth-portal-page__home">Staff sign in</Link>
-      </div>
+    <>
+      <PublicSiteHeader />
+      <div className="auth-portal-page role-apply-page">
 
       <motion.div
         initial={{ opacity: 0, y: 14 }}
@@ -32,7 +30,7 @@ export default function ApplyHubPage() {
         className="auth-portal-page__hero"
       >
         <h1>Join our team</h1>
-        <p>Apply for counsellor, teacher, reception & other staff roles. Students — visit branch for enquiry.</p>
+        <p>Apply for counsellor, teacher, reception & other staff roles at {brand.name}. Students — visit branch for enquiry.</p>
       </motion.div>
 
       <div className="role-apply-student-note">
@@ -76,5 +74,6 @@ export default function ApplyHubPage() {
         </div>
       </div>
     </div>
+    </>
   );
 }

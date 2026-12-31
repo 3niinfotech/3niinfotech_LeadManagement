@@ -46,8 +46,15 @@ import {
   addSearchHistory,
   removeSearchHistoryItem,
   clearSearchHistory,
+  syncSearchHistoryFromServer,
+  recordSearchHistoryEntry,
+  deleteSearchHistoryEntry,
+  clearAllSearchHistory,
+  SEARCH_HISTORY_EVENT,
   getTrendingQueries,
+  inferHistoryCategory,
 } from '../../utils/searchHistory';
+import { STORAGE_KEYS } from '../../config/storageKeys';
 import SearchResultItem from '../search/SearchResultItem';
 import Loader from '../ui/Loader';
 import ScrollArea from '../ui/ScrollArea';
@@ -69,6 +76,14 @@ const SEARCH_ENTITY_PERMISSIONS = {
   invoices: PERMISSIONS.INVOICES_VIEW,
   partners: PERMISSIONS.PARTNERS_VIEW,
   users: PERMISSIONS.USERS_VIEW,
+};
+
+const CATEGORY_ITEM_PREDICATES = {
+  students: (it) => it.type === 'student' || it.badge === 'Student' || it.category === 'students',
+  enquiries: (it) => it.type === 'enquiry' || it.type === 'lead' || it.badge === 'Enquiry' || it.badge === 'Lead' || it.category === 'enquiries',
+  invoices: (it) => it.type === 'invoices' || it.type === 'invoice' || it.badge === 'Invoice' || it.category === 'invoices',
+  applications: (it) => it.type === 'applications' || it.type === 'visa' || it.badge === 'App' || it.badge === 'Visa' || it.category === 'applications',
+  pages: (it) => it.type === 'page' || it.badge === 'Page' || it.category === 'pages',
 };
 
 const CATEGORIES = [
@@ -96,9 +111,11 @@ export default function CommandPalette() {
   const [loading, setLoading] = useState(false);
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [history, setHistory] = useState([]);
+  const [history, setHistory] = useState(() => getSearchHistory(userId));
+  const [nowTick, setNowTick] = useState(0);
   const inputRef = useRef(null);
   const itemRefs = useRef([]);
+  const lastSettledRecordRef = useRef('');
 
   const syncQuery = useCallback((value) => {
     setQuery(value);
@@ -112,10 +129,15 @@ export default function CommandPalette() {
     setApiResults(null);
     setApiSuggestions(null);
     setActiveIndex(0);
+    lastSettledRecordRef.current = '';
   }, [dispatch]);
 
-  const refreshHistory = useCallback(() => {
+  const refreshHistory = useCallback(async ({ syncServer = false } = {}) => {
     setHistory(getSearchHistory(userId));
+    if (syncServer && userId) {
+      const synced = await syncSearchHistoryFromServer(userId);
+      setHistory(synced);
+    }
   }, [userId]);
 
   const autoStartVoice = useSelector(selectCommandPaletteStartVoice);
@@ -171,14 +193,15 @@ export default function CommandPalette() {
     };
   }, [can, canAny, roleSlug]);
 
-  // Base unfiltered groups
+  // Base unfiltered groups (nowTick keeps relative history timestamps fresh while open)
   const allGroups = useMemo(() => {
+    void nowTick;
     if (!trimmed) return buildIdleGroups(history, trending, searchAccess);
     if (!isFullSearch || (loading && !apiResults)) {
       return buildSuggestionGroups(trimmed, history, apiSuggestions, searchAccess);
     }
-    return buildSearchGroups(trimmed, apiResults, searchAccess);
-  }, [trimmed, isFullSearch, loading, apiResults, apiSuggestions, history, trending, searchAccess]);
+    return buildSearchGroups(trimmed, apiResults, searchAccess, history);
+  }, [trimmed, isFullSearch, loading, apiResults, apiSuggestions, history, trending, searchAccess, nowTick]);
 
   // Count items per category
   const categoryCounts = useMemo(() => {
@@ -191,13 +214,10 @@ export default function CommandPalette() {
       else if (g.id === 'applications' || g.id === 'visas') counts.applications += g.items.length;
       else if (g.id === 'pages' || g.id === 'suggest-pages') counts.pages += g.items.length;
       else {
-        // Fallback checks item types
         g.items.forEach((it) => {
-          if (it.type === 'student') counts.students += 1;
-          else if (it.type === 'enquiry' || it.type === 'lead') counts.enquiries += 1;
-          else if (it.type === 'invoices' || it.type === 'invoice') counts.invoices += 1;
-          else if (it.type === 'applications' || it.type === 'visa') counts.applications += 1;
-          else if (it.type === 'page') counts.pages += 1;
+          Object.entries(CATEGORY_ITEM_PREDICATES).forEach(([catKey, pred]) => {
+            if (pred(it)) counts[catKey] += 1;
+          });
         });
       }
     });
@@ -207,74 +227,53 @@ export default function CommandPalette() {
   // Filter groups according to activeCategory
   const displayedGroups = useMemo(() => {
     if (activeCategory === 'all') return allGroups;
-    if (activeCategory === 'students') {
-      return allGroups
-        .map((g) => {
-          if (g.id === 'students') return g;
-          const items = g.items.filter((it) => it.type === 'student' || it.badge === 'Student');
-          return items.length ? { ...g, items } : null;
-        })
-        .filter(Boolean);
-    }
-    if (activeCategory === 'enquiries') {
-      return allGroups
-        .map((g) => {
-          if (g.id === 'enquiries' || g.id === 'leads') return g;
-          const items = g.items.filter((it) => it.type === 'enquiry' || it.type === 'lead' || it.badge === 'Enquiry' || it.badge === 'Lead');
-          return items.length ? { ...g, items } : null;
-        })
-        .filter(Boolean);
-    }
-    if (activeCategory === 'invoices') {
-      return allGroups
-        .map((g) => {
-          if (g.id === 'invoices') return g;
-          const items = g.items.filter((it) => it.type === 'invoices' || it.type === 'invoice' || it.badge === 'Invoice');
-          return items.length ? { ...g, items } : null;
-        })
-        .filter(Boolean);
-    }
-    if (activeCategory === 'applications') {
-      return allGroups
-        .map((g) => {
-          if (g.id === 'applications' || g.id === 'visas') return g;
-          const items = g.items.filter((it) => it.type === 'applications' || it.type === 'visa' || it.badge === 'App' || it.badge === 'Visa');
-          return items.length ? { ...g, items } : null;
-        })
-        .filter(Boolean);
-    }
-    if (activeCategory === 'pages') {
-      return allGroups
-        .map((g) => {
-          if (g.id === 'pages' || g.id === 'suggest-pages') return g;
-          const items = g.items.filter((it) => it.type === 'page' || it.badge === 'Page');
-          return items.length ? { ...g, items } : null;
-        })
-        .filter(Boolean);
-    }
-    return allGroups;
+    const directGroupMatch = {
+      students: (id) => id === 'students',
+      enquiries: (id) => id === 'enquiries' || id === 'leads',
+      invoices: (id) => id === 'invoices',
+      applications: (id) => id === 'applications' || id === 'visas',
+      pages: (id) => id === 'pages' || id === 'suggest-pages',
+    }[activeCategory];
+    const predicate = CATEGORY_ITEM_PREDICATES[activeCategory];
+    if (!predicate) return allGroups;
+
+    return allGroups
+      .map((g) => {
+        if (directGroupMatch?.(g.id)) return g;
+        const items = g.items.filter(predicate);
+        return items.length ? { ...g, items } : null;
+      })
+      .filter(Boolean);
   }, [allGroups, activeCategory]);
 
   const flatItems = useMemo(() => flattenGroups(displayedGroups), [displayedGroups]);
   const resultCount = getTotalCount(displayedGroups);
 
-  const saveToHistory = useCallback((entry) => {
-    addSearchHistory(userId, entry);
-    refreshHistory();
-  }, [userId, refreshHistory]);
+  const saveToHistory = useCallback(async (entry) => {
+    const updated = await recordSearchHistoryEntry(userId, entry);
+    setHistory(updated);
+  }, [userId]);
 
   const runAction = useCallback((action, item) => {
     if (!action) return;
 
     if (action.kind === 'search') {
+      const targetQuery = String(action.query || '').trim();
       syncQuery(action.query);
       setActiveIndex(0);
-      saveToHistory({ query: action.query, type: 'query' });
+      lastSettledRecordRef.current = `${targetQuery.toLowerCase()}::${activeCategory}`;
+      saveToHistory({ query: action.query, type: 'query', category: activeCategory });
       return;
     }
 
     const label = item?.title || trimmed;
     const subtitle = item?.subtitle;
+    const resolvedCategory = activeCategory !== 'all'
+      ? activeCategory
+      : inferHistoryCategory({ action });
+    if (trimmed) {
+      lastSettledRecordRef.current = `${trimmed.toLowerCase()}::${activeCategory}`;
+    }
 
     if (action.kind === 'enquiry') {
       saveToHistory({
@@ -282,6 +281,8 @@ export default function CommandPalette() {
         label,
         subtitle,
         type: 'result',
+        category: resolvedCategory,
+        resultCount: isFullSearch ? resultCount : undefined,
         action,
       });
       navigate(ROUTES.ENQUIRY_DETAIL(action.id));
@@ -291,16 +292,23 @@ export default function CommandPalette() {
         label,
         subtitle,
         type: 'result',
+        category: resolvedCategory,
+        resultCount: isFullSearch ? resultCount : undefined,
         action,
       });
       navigate(action.path);
     } else if (trimmed) {
-      saveToHistory({ query: trimmed, type: 'query' });
+      saveToHistory({
+        query: trimmed,
+        type: 'query',
+        category: resolvedCategory,
+        resultCount: isFullSearch ? resultCount : undefined,
+      });
     }
 
     stopMic();
     close();
-  }, [navigate, close, stopMic, syncQuery, saveToHistory, trimmed]);
+  }, [navigate, close, stopMic, syncQuery, saveToHistory, trimmed, activeCategory, isFullSearch, resultCount]);
 
   useEffect(() => {
     const handler = (e) => {
@@ -319,11 +327,58 @@ export default function CommandPalette() {
   }, [dispatch, close, open, stopMic]);
 
   useEffect(() => {
+    refreshHistory({ syncServer: true });
+  }, [refreshHistory]);
+
+  useEffect(() => {
     if (open) {
-      refreshHistory();
+      refreshHistory({ syncServer: true });
       if (reduxQuery) syncQuery(reduxQuery);
+      const tickTimer = setInterval(() => setNowTick((t) => t + 1), 30000);
+      return () => clearInterval(tickTimer);
     }
+    return undefined;
   }, [open, refreshHistory, reduxQuery, syncQuery]);
+
+  // Real-time search history sync via Socket.IO, same-tab events, and cross-tab storage
+  useEffect(() => {
+    const onSocketHistory = (e) => {
+      const payload = e?.detail;
+      if (!payload?.action) {
+        refreshHistory({ syncServer: true });
+        return;
+      }
+      if (payload.action === 'RECORD' && payload.item) {
+        setHistory(addSearchHistory(userId, payload.item));
+      } else if (payload.action === 'REMOVE' && payload.id) {
+        setHistory(removeSearchHistoryItem(userId, payload.id));
+      } else if (payload.action === 'CLEAR') {
+        clearSearchHistory(userId);
+        setHistory([]);
+      }
+    };
+
+    const onLocalHistory = (e) => {
+      if (!e?.detail?.userId || e.detail.userId === userId) {
+        setHistory(getSearchHistory(userId));
+      }
+    };
+
+    const onStorage = (e) => {
+      if (e.key === STORAGE_KEYS.SEARCH_HISTORY) {
+        setHistory(getSearchHistory(userId));
+      }
+    };
+
+    window.addEventListener('crm-search-history-update', onSocketHistory);
+    window.addEventListener(SEARCH_HISTORY_EVENT, onLocalHistory);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('crm-search-history-update', onSocketHistory);
+      window.removeEventListener(SEARCH_HISTORY_EVENT, onLocalHistory);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [userId, refreshHistory]);
 
   useEffect(() => {
     if (!open) return;
@@ -390,18 +445,40 @@ export default function CommandPalette() {
     return () => clearTimeout(timer);
   }, [trimmed, isFullSearch]);
 
+  // Real-time auto-record settled searches (after user finishes typing and results arrive)
+  useEffect(() => {
+    if (!open || !isFullSearch || loading || !apiResults || !trimmed) return undefined;
+    const dedupeSig = `${trimmed.toLowerCase()}::${activeCategory}`;
+    if (lastSettledRecordRef.current === dedupeSig) return undefined;
+
+    const settleTimer = setTimeout(() => {
+      if (lastSettledRecordRef.current === dedupeSig) return;
+      const computedGroups = buildSearchGroups(trimmed, apiResults, searchAccess, []);
+      const computedCount = getTotalCount(computedGroups);
+      lastSettledRecordRef.current = dedupeSig;
+      saveToHistory({
+        query: trimmed,
+        type: 'query',
+        category: activeCategory,
+        resultCount: computedCount,
+      });
+    }, 700);
+
+    return () => clearTimeout(settleTimer);
+  }, [open, isFullSearch, loading, apiResults, trimmed, activeCategory, searchAccess, saveToHistory]);
+
   useEffect(() => {
     itemRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex]);
 
-  const handleRemoveHistory = (historyId) => {
-    removeSearchHistoryItem(userId, historyId);
-    refreshHistory();
+  const handleRemoveHistory = async (historyId) => {
+    const updated = await deleteSearchHistoryEntry(userId, historyId);
+    setHistory(updated);
   };
 
-  const handleClearHistory = () => {
-    clearSearchHistory(userId);
-    refreshHistory();
+  const handleClearHistory = async () => {
+    await clearAllSearchHistory(userId);
+    setHistory([]);
   };
 
   const handleKeyDown = (e) => {
@@ -425,7 +502,8 @@ export default function CommandPalette() {
       if (flatItems[activeIndex]) {
         runAction(flatItems[activeIndex].action, flatItems[activeIndex]);
       } else if (trimmed) {
-        saveToHistory({ query: trimmed, type: 'query' });
+        lastSettledRecordRef.current = `${trimmed.toLowerCase()}::${activeCategory}`;
+        saveToHistory({ query: trimmed, type: 'query', category: activeCategory, resultCount });
       }
     }
   };
@@ -614,19 +692,6 @@ export default function CommandPalette() {
 
             {/* Results Scroll View */}
             <ScrollArea axis="y" hideBar className="max-h-[min(520px,58vh)] py-3 px-5 bg-white dark:bg-[#0c1322]">
-              {!trimmed && history.length > 0 && activeCategory === 'all' && (
-                <div className="flex items-center justify-between px-3 py-1.5 mb-1.5">
-                  <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Recent Searches</span>
-                  <button
-                    type="button"
-                    onClick={handleClearHistory}
-                    className="text-[11px] text-slate-400 hover:text-danger dark:hover:text-danger flex items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <FiTrash2 className="w-3 h-3" /> Clear history
-                  </button>
-                </div>
-              )}
-
               {loading && isFullSearch && (
                 <div className="py-16 flex flex-col items-center gap-3">
                   <Loader size="sm" variant="flow" />
@@ -642,6 +707,7 @@ export default function CommandPalette() {
                   query={trimmed}
                   onSelect={runAction}
                   onRemoveHistory={handleRemoveHistory}
+                  onClearHistory={handleClearHistory}
                 />
               )}
 
@@ -693,21 +759,40 @@ export default function CommandPalette() {
   );
 }
 
-function SearchGroups({ groups, activeIndex, itemRefs, onSelect, onRemoveHistory, query }) {
+function SearchGroups({ groups, activeIndex, itemRefs, onSelect, onRemoveHistory, onClearHistory, query }) {
   let offset = 0;
   return (
     <div className="space-y-4">
       {groups.map((group) => {
         const groupOffset = offset;
         offset += group.items.length;
+        const isRecentGroup = group.id === 'recent';
         return (
           <div key={group.id}>
-            <p className="px-3 py-1.5 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
-              <span>{group.label}</span>
-              <span className="text-[10px] text-slate-400/80 dark:text-slate-500/80 font-mono font-normal">
-                ({group.items.length})
-              </span>
-            </p>
+            <div className="px-3 py-1.5 flex items-center justify-between gap-2">
+              <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
+                <span>{group.label}</span>
+                <span className="text-[10px] text-slate-400/80 dark:text-slate-500/80 font-mono font-normal">
+                  ({group.items.length})
+                </span>
+                {isRecentGroup && (
+                  <span className="inline-flex items-center gap-1 ml-1 px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[9px] font-semibold tracking-normal normal-case">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    Live
+                  </span>
+                )}
+              </p>
+
+              {isRecentGroup && onClearHistory && (
+                <button
+                  type="button"
+                  onClick={onClearHistory}
+                  className="text-[11px] font-medium text-slate-400 hover:text-danger-500 dark:hover:text-danger-400 flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <FiTrash2 className="w-3 h-3" /> Clear all
+                </button>
+              )}
+            </div>
             <div className="space-y-0.5">
               {group.items.map((item, idx) => {
                 const flatIdx = groupOffset + idx;

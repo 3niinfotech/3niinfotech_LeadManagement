@@ -4,16 +4,22 @@ import { FiArrowRight } from 'react-icons/fi';
 import { pageEase } from '../../theme/pageMotion';
 import { ROUTES } from '../../config/routes';
 import { PORTAL_META } from '../../config/portal.config';
-import { AUTH_BRAND, AUTH_PORTAL_CARDS, AUTH_PORTAL_THEME } from '../../config/auth.config';
+import { AUTH_PORTAL_CARDS, AUTH_PORTAL_THEME } from '../../config/auth.config';
+import { useCompanyBrand } from '../../features/organization/CompanyRuntime';
 import '../../components/auth/auth.theme.css';
 
 export default function PortalSelectorPage() {
+  const brand = useCompanyBrand();
+  const brandName = brand.portalTitle || brand.name;
+
   return (
     <div className="auth-portal-page">
       <div className="auth-portal-page__top">
         <Link to={ROUTES.LANDING || '/'} className="auth-portal-page__brand">
-          <span className="auth-portal-page__brand-mark">3ni</span>
-          <span className="auth-portal-page__brand-name">{AUTH_BRAND.productName}</span>
+          <span className="auth-shell__brand-logo-wrap auth-shell__brand-logo-wrap--sm">
+            <img src={brand.logoUrl} alt={`${brandName} logo`} className="auth-shell__brand-logo-img" />
+          </span>
+          <span className="auth-portal-page__brand-name">{brandName}</span>
         </Link>
         <Link to={ROUTES.LANDING || '/'} className="auth-portal-page__home">
           Back to home
@@ -28,7 +34,7 @@ export default function PortalSelectorPage() {
       >
         <h1>Choose your portal</h1>
         <p>
-          Sign in to {AUTH_BRAND.productName} — pick the workspace that matches your role.
+          Sign in to {brandName} — pick the workspace that matches your role.
         </p>
       </motion.div>
 
@@ -70,7 +76,7 @@ export default function PortalSelectorPage() {
       </motion.div>
 
       <p className="auth-portal-page__foot">
-        © {new Date().getFullYear()} {AUTH_BRAND.companyName} ·{' '}
+        © {new Date().getFullYear()} {brand.name} ·{' '}
         <Link to={ROUTES.APPLY} style={{ color: 'var(--brand, #2563eb)', fontWeight: 600 }}>Apply to join our team</Link>
       </p>
     </div>

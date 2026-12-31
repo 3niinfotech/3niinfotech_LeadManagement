@@ -22,6 +22,7 @@ import { API } from '../../config/api';
 import toastService from '../../services/toast/toast.service';
 import { formatDate } from './components/portalFormat';
 import { appointmentStatusLabel } from './components/studentPortal.utils';
+import { useCompanyBrand } from '../../features/organization/CompanyRuntime';
 import {
   PortalSkeletonPage,
   PortalEmpty,
@@ -73,6 +74,8 @@ const ADVISORY_STAGES = [
 ];
 
 export default function StudentCounselingPage() {
+  const brand = useCompanyBrand();
+  const supportEmail = brand?.email || 'counseling@crm.local';
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -156,8 +159,8 @@ export default function StudentCounselingPage() {
 
   const counselor = data?.counselor || {
     name: 'Counsellor Desk',
-    email: 'helpdesk@3niinfotech.com',
-    phone: '',
+    email: supportEmail,
+    phone: brand?.phone || '',
     title: 'Study Abroad Advisor',
     branch: '',
   };
@@ -345,7 +348,7 @@ export default function StudentCounselingPage() {
                     Direct Email
                   </span>
                   <strong style={{ fontSize: '0.8125rem', color: '#0f172a' }}>
-                    {counselor.email || 'counseling@3niinfotech.com'}
+                    {counselor.email || supportEmail}
                   </strong>
                 </div>
               </div>

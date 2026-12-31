@@ -1,6 +1,18 @@
 import prisma from '../../config/database.js';
 import { AppError } from '../../utils/response.util.js';
 import { auditLog } from '../../middleware/audit.middleware.js';
+import { assertBranchInTenant, isPlatformGlobalUser, requireTenantCompany } from '../../utils/tenant.util.js';
+
+function expenseTenantWhere(user) {
+  if (!user || isPlatformGlobalUser(user)) return {};
+  const companyId = requireTenantCompany(user);
+  return {
+    OR: [
+      { branch: { companyId, deletedAt: null } },
+      { createdBy: { companyId } },
+    ],
+  };
+}
 
 export const expenseService = {
   getCategories: async (companyId) => {
@@ -28,9 +40,9 @@ export const expenseService = {
     });
   },
 
-  getAll: async (query) => {
+  getAll: async (query, user = null) => {
     const { status, categoryId, branchId, from, to } = query || {};
-    const where = {};
+    const where = { ...expenseTenantWhere(user) };
     if (status && status !== 'ALL') where.status = status;
     if (categoryId) where.categoryId = categoryId;
     if (branchId) where.branchId = branchId;
@@ -56,9 +68,9 @@ export const expenseService = {
     });
   },
 
-  getById: async (id) => {
-    const exp = await prisma.expense.findUnique({
-      where: { id },
+  getById: async (id, user = null) => {
+    const exp = await prisma.expense.findFirst({
+      where: { id, ...expenseTenantWhere(user) },
       include: {
         category: true,
         branch: { select: { id: true, name: true, code: true } },
@@ -76,6 +88,10 @@ export const expenseService = {
     if (!title) throw new AppError('Expense title is required', 400);
     const numAmount = Number(amount);
     if (isNaN(numAmount) || numAmount <= 0) throw new AppError('Valid amount is required', 400);
+    const resolvedBranchId = branchId || req?.user?.branchId || null;
+    if (resolvedBranchId && req?.user) {
+      await assertBranchInTenant(resolvedBranchId, req.user);
+    }
 
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const count = await prisma.expense.count();
@@ -84,7 +100,7 @@ export const expenseService = {
     const exp = await prisma.expense.create({
       data: {
         expenseNo,
-        branchId: branchId || null,
+        branchId: resolvedBranchId,
         categoryId,
         title: title.trim(),
         amount: numAmount,
@@ -115,7 +131,7 @@ export const expenseService = {
   },
 
   approve: async (id, userId, req) => {
-    const exp = await prisma.expense.findUnique({ where: { id } });
+    const exp = await prisma.expense.findFirst({ where: { id, ...expenseTenantWhere(req?.user) } });
     if (!exp) throw new AppError('Expense not found', 404);
     if (exp.status !== 'PENDING') throw new AppError(`Cannot approve expense in ${exp.status} status`, 400);
 
@@ -143,7 +159,7 @@ export const expenseService = {
   },
 
   pay: async (id, userId, req) => {
-    const exp = await prisma.expense.findUnique({ where: { id } });
+    const exp = await prisma.expense.findFirst({ where: { id, ...expenseTenantWhere(req?.user) } });
     if (!exp) throw new AppError('Expense not found', 404);
     if (exp.status === 'PAID') throw new AppError('Expense is already paid', 400);
 
@@ -208,7 +224,7 @@ export const expenseService = {
   },
 
   delete: async (id, userId, req) => {
-    const exp = await prisma.expense.findUnique({ where: { id } });
+    const exp = await prisma.expense.findFirst({ where: { id, ...expenseTenantWhere(req?.user) } });
     if (!exp) throw new AppError('Expense not found', 404);
     if (exp.status === 'PAID') throw new AppError('Cannot delete a paid expense', 400);
 

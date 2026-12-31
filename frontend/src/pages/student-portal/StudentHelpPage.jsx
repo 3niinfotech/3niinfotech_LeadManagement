@@ -20,6 +20,7 @@ import {
 } from 'react-icons/fi';
 import { ROUTES } from '../../config/routes';
 import toastService from '../../services/toast/toast.service';
+import { useCompanyBrand } from '../../features/organization/CompanyRuntime';
 import './student-dashboard.theme.css';
 
 const FAQS = [
@@ -70,6 +71,8 @@ const QUICK_SHORTCUTS = [
 ];
 
 export default function StudentHelpPage() {
+  const brand = useCompanyBrand();
+  const supportEmail = brand?.email || 'support@crm.local';
   const [ticketTopic, setTicketTopic] = useState('General Enquiry');
   const [ticketPriority, setTicketPriority] = useState('NORMAL');
   const [ticketMsg, setTicketMsg] = useState('');
@@ -278,13 +281,13 @@ export default function StudentHelpPage() {
                     Official Email Desk
                   </strong>
                   <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block' }}>
-                    support@3niinfotech.com · Tickets tracked
+                    {supportEmail} · Tickets tracked
                   </span>
                 </div>
               </div>
 
               <a
-                href="mailto:support@3niinfotech.com"
+                href={`mailto:${supportEmail}`}
                 className="crm-stu-btn crm-stu-btn--secondary"
                 style={{ fontSize: '0.8125rem', padding: '0.4rem 0.95rem', whiteSpace: 'nowrap' }}
               >

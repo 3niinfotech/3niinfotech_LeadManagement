@@ -45,7 +45,7 @@ const avatarUpload = multer({
 
 router.post('/login', authLimiter, authController.login);
 router.post('/forgot-password', authLimiter, authController.forgotPassword);
-router.post('/refresh', authController.refresh);
+router.post('/refresh', authLimiter, authController.refresh);
 router.post('/logout', authenticate, authController.logout);
 router.get('/profile', authenticate, authController.getProfile);
 router.patch('/profile', authenticate, authController.updateProfile);
@@ -60,7 +60,7 @@ router.post('/sessions/revoke-others', authenticate, authController.revokeOtherS
 router.get('/activity', authenticate, authController.listActivity);
 router.get('/login-history', authenticate, authController.listLoginHistory);
 router.get('/api-tokens', authenticate, authController.listApiTokens);
-router.post('/api-tokens', authenticate, authController.createApiToken);
+router.post('/api-tokens', authenticate, authLimiter, authController.createApiToken);
 router.delete('/api-tokens/:id', authenticate, authController.revokeApiToken);
 
 router.get('/register/branches', authLimiter, authController.getRegistrationBranches);

@@ -119,6 +119,10 @@ export function useSocket() {
       window.dispatchEvent(new CustomEvent('crm-dashboard-update', { detail: data }));
     });
 
+    socket.on('search:history:updated', (data) => {
+      window.dispatchEvent(new CustomEvent('crm-search-history-update', { detail: data }));
+    });
+
     socket.on('assignment', (payload) => {
       dispatch(fetchNotifications({ limit: 30 }));
       dispatch(fetchReminderSummary());

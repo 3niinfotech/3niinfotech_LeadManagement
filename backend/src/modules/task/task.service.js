@@ -1,5 +1,6 @@
 import prisma from '../../config/database.js';
 import { AppError } from '../../utils/response.util.js';
+import { requireTenantCompany, isPlatformGlobalUser } from '../../utils/tenant.util.js';
 import { pushTaskCreated, pushTaskUpdated, pushNotification } from '../notification/notification.push.js';
 import { notificationService } from '../notification/notification.service.js';
 import { safeSendEmail } from '../../services/email/email.service.js';
@@ -147,7 +148,7 @@ export const taskService = {
 
     const slug = user.role?.slug || '';
     const isStaffOwner = ['counsellor', 'team_leader', 'teacher', 'admission_counsellor'].includes(slug);
-    const companyId = user.companyId;
+    const companyId = requireTenantCompany(user);
 
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
@@ -155,7 +156,7 @@ export const taskService = {
 
     const where = {
       deletedAt: null,
-      companyId: companyId || undefined,
+      ...(!isPlatformGlobalUser(user) ? { companyId } : {}),
     };
 
     // Scoping: counsellors see their assigned tasks unless manager/admin
@@ -243,12 +244,12 @@ export const taskService = {
 
   getTaskStats: async (user) => {
     const slug = user.role?.slug || '';
-    const isStaffOwner = ['counsellor', 'team_leader', 'teacher'].includes(slug);
-    const companyId = user.companyId;
+    const isStaffOwner = ['counsellor', 'team_leader', 'teacher', 'admission_counsellor'].includes(slug);
+    const companyId = requireTenantCompany(user);
 
     const baseWhere = {
       deletedAt: null,
-      companyId: companyId || undefined,
+      ...(!isPlatformGlobalUser(user) ? { companyId } : {}),
       ...(isStaffOwner ? { assignedToId: user.id } : {}),
       ...(user.branchId && !['super_admin', 'company_admin'].includes(slug) ? { branchId: user.branchId } : {}),
     };
@@ -297,8 +298,16 @@ export const taskService = {
   },
 
   getTaskById: async (id, user) => {
+    const slug = user.role?.slug || '';
+    const isStaffOwner = ['counsellor', 'team_leader', 'teacher', 'admission_counsellor'].includes(slug);
+    const companyId = requireTenantCompany(user);
+
     const task = await prisma.task.findFirst({
-      where: { id, deletedAt: null, companyId: user.companyId || undefined },
+      where: {
+        id,
+        deletedAt: null,
+        ...(!isPlatformGlobalUser(user) ? { companyId } : {}),
+      },
       include: {
         assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
         createdBy: { select: { id: true, firstName: true, lastName: true, email: true } },
@@ -318,6 +327,9 @@ export const taskService = {
     });
 
     if (!task) throw new AppError('Task not found', 404);
+    if (isStaffOwner && task.assignedToId !== user.id && task.createdById !== user.id) {
+      throw new AppError('Forbidden: you can only access your own tasks', 403);
+    }
     return task;
   },
 

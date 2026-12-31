@@ -27,12 +27,19 @@ export const initSocket = (httpServer) => {
           id: true,
           companyId: true,
           branchId: true,
+          passwordChangedAt: true,
           role: { select: { slug: true } },
           studentProfile: { select: { id: true } },
           partnerProfile: { select: { id: true } },
         },
       });
       if (!user) return next(new Error('User not found'));
+      if (user.passwordChangedAt && decoded.iat) {
+        const changedMs = new Date(user.passwordChangedAt).getTime();
+        if (Number(decoded.iat) * 1000 + 2000 < changedMs) {
+          return next(new Error('Session invalidated'));
+        }
+      }
 
       socket.companyId = user.companyId || null;
       socket.branchId = user.branchId || null;

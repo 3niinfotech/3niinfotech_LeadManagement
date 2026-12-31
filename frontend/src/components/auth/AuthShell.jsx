@@ -1,12 +1,39 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { pageEase } from '../../theme/pageMotion';
 import { PORTAL_META, PORTALS } from '../../config/portal.config';
-import { AUTH_BRAND, AUTH_PORTAL_THEME } from '../../config/auth.config';
+import { AUTH_PORTAL_THEME } from '../../config/auth.config';
+import { useCompanyBrand } from '../../features/organization/CompanyRuntime';
 import { IconArrowLeft } from './AuthIcons';
 import './auth.theme.css';
 
 const LOGIN_BG = '/assets/auth/login-bg.png';
+const FALLBACK_LOGO = '/assets/images/brand/logo.jpg';
+
+function AuthBrandMark({ companyName, logoSrc, initials = 'CRM', className = '' }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const src = imgFailed ? FALLBACK_LOGO : (logoSrc || FALLBACK_LOGO);
+
+  if (imgFailed && src === FALLBACK_LOGO) {
+    return (
+      <span className={`auth-shell__brand-fallback ${className}`.trim()}>
+        {initials}
+      </span>
+    );
+  }
+
+  return (
+    <span className={`auth-shell__brand-logo-wrap ${className}`.trim()}>
+      <img
+        src={src}
+        alt={`${companyName || 'Company'} logo`}
+        className="auth-shell__brand-logo-img"
+        onError={() => setImgFailed(true)}
+      />
+    </span>
+  );
+}
 
 export default function AuthShell({
   portal,
@@ -19,11 +46,17 @@ export default function AuthShell({
   variant = 'split',
   minimal = false,
 }) {
+  const brand = useCompanyBrand();
+  const { settings } = brand;
+  const companyName = brand.name;
+  const companyDivision = brand.portalSubtitle || brand.divisionTag;
+  const logoSrc = brand.logoUrl;
+
   const meta = PORTAL_META[portal];
   const theme = AUTH_PORTAL_THEME[portal] || AUTH_PORTAL_THEME[PORTALS.ADMIN];
   const Icon = theme.icon;
   const style = {
-    '--auth-accent': theme.accent,
+    '--auth-accent': settings?.primaryColour || theme.accent,
     '--auth-accent-soft': theme.accentSoft,
     '--auth-glow': theme.glow,
     '--auth-gradient': theme.gradient,
@@ -58,15 +91,25 @@ export default function AuthShell({
               <header className={`auth-shell__card-head auth-shell__card-head--hero${minimal ? ' auth-shell__card-head--minimal' : ''}`}>
                 {minimal ? (
                   <div className="auth-shell__minimal-header">
-                    <span className="auth-shell__hero-mark auth-shell__hero-mark--solo">3ni</span>
+                    <AuthBrandMark
+                      companyName={companyName}
+                      logoSrc={logoSrc}
+                      initials={brand.initials}
+                      className="auth-shell__brand-logo-wrap--solo"
+                    />
+                    {companyName && (
+                      <h1 className="auth-shell__minimal-company">{companyName}</h1>
+                    )}
                     {title && <h2 className="auth-shell__minimal-title">{title}</h2>}
-                    {subtitle && <p className="auth-shell__minimal-subtitle">{subtitle}</p>}
+                    {subtitle && (
+                      <p className="auth-shell__minimal-subtitle">{subtitle}</p>
+                    )}
                   </div>
                 ) : (
                   <>
                     <div className="auth-shell__hero-identity">
-                      <span className="auth-shell__hero-mark">3ni</span>
-                      <span className="auth-shell__hero-brand-name">{AUTH_BRAND.productName}</span>
+                      <AuthBrandMark companyName={companyName} logoSrc={logoSrc} initials={brand.initials} />
+                      <span className="auth-shell__hero-brand-name">{companyName}</span>
                       <span className="auth-shell__portal-badge">
                         <Icon size={13} strokeWidth={2.25} aria-hidden />
                         <span>{meta?.label}</span>
@@ -112,8 +155,13 @@ export default function AuthShell({
 
         <div className="auth-shell__brand-top">
           <div className="auth-shell__product">
-            <span className="auth-shell__product-mark">3ni</span>
-            <span>{AUTH_BRAND.productName}</span>
+            <AuthBrandMark
+              companyName={companyName}
+              logoSrc={logoSrc}
+              initials={brand.initials}
+              className="auth-shell__brand-logo-wrap--sm"
+            />
+            <span>{companyName}</span>
           </div>
         </div>
 
@@ -133,7 +181,8 @@ export default function AuthShell({
         </div>
 
         <p className="auth-shell__brand-foot">
-          © {new Date().getFullYear()} {AUTH_BRAND.companyName} · {AUTH_BRAND.tagline}
+          © {new Date().getFullYear()} {companyName}
+          {companyDivision ? ` · ${companyDivision}` : ''}
         </p>
       </aside>
 
@@ -182,7 +231,7 @@ export default function AuthShell({
           </div>
 
           <p className="auth-shell__foot">
-            Secure sign-in · {AUTH_BRAND.productName} by {AUTH_BRAND.companyName}
+            Secure sign-in · {companyName}
           </p>
         </motion.div>
       </div>

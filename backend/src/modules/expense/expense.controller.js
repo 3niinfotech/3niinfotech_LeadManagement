@@ -12,12 +12,12 @@ export const createCategory = asyncHandler(async (req, res) => {
 });
 
 export const getExpenses = asyncHandler(async (req, res) => {
-  const expenses = await expenseService.getAll(req.query);
+  const expenses = await expenseService.getAll(req.query, req.user);
   sendSuccess(res, expenses);
 });
 
 export const getExpense = asyncHandler(async (req, res) => {
-  const expense = await expenseService.getById(req.params.id);
+  const expense = await expenseService.getById(req.params.id, req.user);
   sendSuccess(res, expense);
 });
 

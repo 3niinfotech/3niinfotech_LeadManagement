@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   FiPlus,
   FiCheck,
@@ -7,25 +7,38 @@ import {
   FiTrendingDown,
   FiClock,
   FiRefreshCw,
-  FiFilter,
 } from 'react-icons/fi';
+import ModulePageCard from '../../../components/layout/ModulePageLayout';
+import ModuleToolbar, {
+  ModuleToolbarSearch,
+  ModuleToolbarActions,
+} from '../../../components/layout/ModuleToolbar';
+import DataGrid from '../../../components/table/DataGrid';
+import { createActionsColumn } from '../../../components/table/grid.columns';
 import Button from '../../../components/ui/Button';
+import Badge from '../../../components/ui/Badge';
 import Modal from '../../../components/ui/Modal';
 import Input from '../../../components/ui/Input';
-import GlobalLoader from '../../../components/ui/GlobalLoader';
-import EmptyState from '../../../components/ui/EmptyState';
-import SummaryStatBar from '../../../components/ui/SummaryStatBar';
 import SearchInput from '../../../components/ui/SearchInput';
 import { apiGet, apiPost } from '../../../api/apiClient';
 import toastService from '../../../services/toast/toast.service';
 import alertService from '../../../services/alert/alert.service';
-import { formatMoney } from '../config/feesConstants';
+import { formatMoney, formatPaymentMode, formatFeeDate } from '../config/feesConstants';
+
+const centerCell = 'crm-grid-cell crm-grid-cell--center';
+const centerHeader = 'crm-grid-header-cell crm-grid-header-cell--center';
+
+function expenseStatusTone(status) {
+  if (status === 'PAID') return 'success';
+  if (status === 'APPROVED') return 'info';
+  return 'warning';
+}
 
 export default function ExpensesTab() {
   const [expenses, setExpenses] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState(null);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -47,12 +60,11 @@ export default function ExpensesTab() {
   const [catName, setCatName] = useState('');
   const [catCode, setCatCode] = useState('');
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       setLoading(true);
       const [expRes, catRes] = await Promise.all([
         apiGet('/expenses', {
-          status: statusFilter !== 'ALL' ? statusFilter : undefined,
           categoryId: categoryFilter !== 'ALL' ? categoryFilter : undefined,
         }),
         apiGet('/expenses/categories'),
@@ -66,16 +78,16 @@ export default function ExpensesTab() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [categoryFilter, categoryId]);
 
   useEffect(() => {
     loadData();
-  }, [statusFilter, categoryFilter]);
+  }, [loadData]);
 
   const handleCreateExpense = async (e) => {
     e.preventDefault();
     const numAmount = Number(amount);
-    if (!title.trim() || isNaN(numAmount) || numAmount <= 0) {
+    if (!title.trim() || Number.isNaN(numAmount) || numAmount <= 0) {
       toastService.warning('Please enter valid expense details');
       return;
     }
@@ -131,7 +143,7 @@ export default function ExpensesTab() {
     }
   };
 
-  const handleApprove = async (exp) => {
+  const handleApprove = useCallback(async (exp) => {
     const ok = await alertService.confirm({
       title: 'Approve Expense',
       text: `Approve expense "${exp.title}" for ${formatMoney(exp.amount)}?`,
@@ -146,9 +158,9 @@ export default function ExpensesTab() {
     } catch (err) {
       toastService.error(err?.response?.data?.message || err?.message || 'Approval failed');
     }
-  };
+  }, [loadData]);
 
-  const handlePay = async (exp) => {
+  const handlePay = useCallback(async (exp) => {
     const ok = await alertService.confirm({
       title: 'Disburse & Pay Expense',
       text: `Mark expense "${exp.title}" as PAID? This will post a debit entry of ${formatMoney(exp.amount)} into the accounting ledger.`,
@@ -163,326 +175,273 @@ export default function ExpensesTab() {
     } catch (err) {
       toastService.error(err?.response?.data?.message || err?.message || 'Payment failed');
     }
-  };
+  }, [loadData]);
 
-  // Filter expenses by search query client-side
+  const totalCount = expenses.length;
+  const pendingCount = useMemo(() => expenses.filter((e) => e.status === 'PENDING').length, [expenses]);
+  const approvedCount = useMemo(() => expenses.filter((e) => e.status === 'APPROVED').length, [expenses]);
+  const paidCount = useMemo(() => expenses.filter((e) => e.status === 'PAID').length, [expenses]);
+  const totalPaidAmount = useMemo(
+    () => expenses.filter((e) => e.status === 'PAID').reduce((sum, e) => sum + Number(e.amount || 0), 0),
+    [expenses],
+  );
+
+  const statItems = useMemo(() => [
+    { key: 'total', label: 'Total Expenses', value: totalCount, filterValue: null, icon: FiTrendingDown, tone: 'neutral' },
+    { key: 'pending', label: 'Pending Approval', value: pendingCount, filterValue: 'PENDING', icon: FiClock, tone: 'warning' },
+    { key: 'approved', label: 'Approved', value: approvedCount, filterValue: 'APPROVED', icon: FiCheck, tone: 'info' },
+    { key: 'paid', label: 'Paid Out', value: paidCount, filterValue: 'PAID', icon: FiDollarSign, tone: 'success' },
+    {
+      key: 'paid_metric',
+      label: 'Total Paid Out',
+      value: formatMoney(totalPaidAmount),
+      filterValue: 'PAID',
+      icon: FiDollarSign,
+      tone: 'danger',
+      share: false,
+      subtext: 'Operational debits',
+      subtextTone: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300',
+    },
+  ], [totalCount, pendingCount, approvedCount, paidCount, totalPaidAmount]);
+
   const filteredExpenses = useMemo(() => {
-    if (!searchQuery.trim()) return expenses;
     const q = searchQuery.toLowerCase().trim();
     return expenses.filter((exp) => {
+      if (statusFilter && exp.status !== statusFilter) return false;
+      if (!q) return true;
       const expNo = (exp.expenseNo || '').toLowerCase();
       const t = (exp.title || '').toLowerCase();
       const v = (exp.vendorName || '').toLowerCase();
       const c = (exp.category?.name || '').toLowerCase();
       const ref = (exp.referenceNo || '').toLowerCase();
-      return (
-        expNo.includes(q) ||
-        t.includes(q) ||
-        v.includes(q) ||
-        c.includes(q) ||
-        ref.includes(q)
-      );
+      return expNo.includes(q) || t.includes(q) || v.includes(q) || c.includes(q) || ref.includes(q);
     });
-  }, [expenses, searchQuery]);
+  }, [expenses, statusFilter, searchQuery]);
 
-  // Statistics calculation
-  const totalCount = expenses.length;
-  const pendingCount = expenses.filter((e) => e.status === 'PENDING').length;
-  const approvedCount = expenses.filter((e) => e.status === 'APPROVED').length;
-  const paidCount = expenses.filter((e) => e.status === 'PAID').length;
-  const totalPaidAmount = expenses
-    .filter((e) => e.status === 'PAID')
-    .reduce((sum, e) => sum + Number(e.amount || 0), 0);
-
-  const statItems = useMemo(
-    () => [
-      {
-        id: 'ALL',
-        label: 'Total Expenses',
-        value: totalCount,
-        icon: FiTrendingDown,
-        tone: 'neutral',
+  const columns = useMemo(() => [
+    {
+      field: 'expenseNo',
+      headerName: 'Expense No',
+      width: 145,
+      cellRenderer: (p) => (
+        <span className="font-mono text-[11px] font-semibold text-text tabular-nums">{p.value || '—'}</span>
+      ),
+      cellClass: centerCell,
+      headerClass: centerHeader,
+    },
+    {
+      field: 'title',
+      headerName: 'Expense Title',
+      minWidth: 180,
+      flex: 1.2,
+      cellRenderer: (p) => (
+        <span className="font-semibold text-text truncate" title={p.value || ''}>{p.value || '—'}</span>
+      ),
+      cellClass: centerCell,
+      headerClass: centerHeader,
+    },
+    {
+      colId: 'category',
+      headerName: 'Category',
+      width: 130,
+      valueGetter: (p) => p.data?.category?.name || 'General',
+      cellRenderer: (p) => (
+        <div className="flex items-center justify-center w-full">
+          <Badge color="secondary">{p.value}</Badge>
+        </div>
+      ),
+      cellClass: centerCell,
+      headerClass: centerHeader,
+    },
+    {
+      field: 'vendorName',
+      headerName: 'Vendor',
+      minWidth: 115,
+      flex: 0.7,
+      valueFormatter: (p) => p.value || '—',
+      cellClass: `${centerCell} text-text`,
+      headerClass: centerHeader,
+    },
+    {
+      field: 'amount',
+      headerName: 'Amount',
+      width: 95,
+      valueGetter: (p) => `-${formatMoney(p.data?.amount)}`,
+      cellClass: `${centerCell} font-bold tabular-nums text-rose-600 dark:text-rose-400`,
+      headerClass: centerHeader,
+    },
+    {
+      field: 'expenseDate',
+      headerName: 'Date',
+      width: 108,
+      valueFormatter: (p) => formatFeeDate(p.value),
+      cellClass: `${centerCell} text-text-muted tabular-nums text-[11px]`,
+      headerClass: centerHeader,
+    },
+    {
+      field: 'paymentMethod',
+      headerName: 'Mode',
+      width: 105,
+      valueGetter: (p) => formatPaymentMode(p.data?.paymentMethod),
+      cellClass: `${centerCell} text-xs font-medium text-text`,
+      headerClass: centerHeader,
+    },
+    {
+      field: 'status',
+      headerName: 'Status',
+      width: 96,
+      cellRenderer: (p) => (
+        <div className="flex items-center justify-center w-full">
+          <Badge color={expenseStatusTone(p.value)}>{p.value}</Badge>
+        </div>
+      ),
+      cellClass: centerCell,
+      headerClass: centerHeader,
+    },
+    createActionsColumn({
+      width: 120,
+      pinned: null,
+      headerClass: centerHeader,
+      cellClass: `${centerCell} crm-grid-actions-cell`,
+      cellRenderer: ({ data }) => {
+        if (!data) return null;
+        if (data.status === 'PENDING') {
+          return (
+            <Button size="xs" variant="outline" icon={FiCheck} onClick={() => handleApprove(data)}>
+              Approve
+            </Button>
+          );
+        }
+        if (data.status === 'APPROVED') {
+          return (
+            <Button
+              size="xs"
+              variant="primary"
+              icon={FiDollarSign}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              onClick={() => handlePay(data)}
+            >
+              Pay Expense
+            </Button>
+          );
+        }
+        return (
+          <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+            Disbursed
+          </span>
+        );
       },
-      {
-        id: 'PENDING',
-        label: 'Pending Approval',
-        value: pendingCount,
-        icon: FiClock,
-        tone: 'warning',
-      },
-      {
-        id: 'APPROVED',
-        label: 'Approved (Ready)',
-        value: approvedCount,
-        icon: FiCheck,
-        tone: 'info',
-      },
-      {
-        id: 'PAID',
-        label: 'Paid Out',
-        value: paidCount,
-        icon: FiDollarSign,
-        tone: 'success',
-      },
-      {
-        id: 'PAID_METRIC',
-        label: 'Total Paid Out',
-        value: formatMoney(totalPaidAmount),
-        icon: FiDollarSign,
-        tone: 'danger',
-        share: false,
-        subtext: 'Operational debits',
-      },
-    ],
-    [totalCount, pendingCount, approvedCount, paidCount, totalPaidAmount]
-  );
+    }),
+  ], [handleApprove, handlePay]);
 
   return (
-    <div className="space-y-4">
-      {/* ── KPI Stat Summary Bar ── */}
-      <SummaryStatBar
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+      <ModulePageCard.Stats
         items={statItems}
         activeFilter={statusFilter}
-        onSelect={(id) => {
-          if (id === 'PAID_METRIC') {
-            setStatusFilter('PAID');
-          } else {
-            setStatusFilter(id);
-          }
-        }}
+        onSelect={setStatusFilter}
         loading={loading && expenses.length === 0}
         ariaLabel="Expense status filters"
+        layout="grid"
       />
 
-      {/* ── Search & Filter Toolbar ── */}
-      <div className="p-3 bg-card rounded-xl border border-border shadow-xs flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-        {/* Search Input */}
-        <div className="w-full lg:w-72">
-          <SearchInput
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search title, vendor, or ref..."
-            size="sm"
-          />
-        </div>
-
-        {/* Filters and Actions */}
-        <div className="flex items-center gap-2 flex-wrap flex-1 justify-between lg:justify-end">
-          {/* Category Dropdown */}
-          <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-900/40 px-2 py-1 rounded-lg border border-border text-xs">
-            <FiTag className="w-3.5 h-3.5 text-text-muted" />
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="bg-transparent text-text text-xs border-none focus:outline-hidden font-medium cursor-pointer"
-            >
-              <option value="ALL">All Categories</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Status Filter Pills */}
-          <div className="flex items-center gap-1 bg-slate-100/80 dark:bg-slate-900/60 p-1 rounded-lg border border-border">
-            {[
-              { id: 'ALL', label: 'All', count: totalCount },
-              { id: 'PENDING', label: 'Pending', count: pendingCount },
-              { id: 'APPROVED', label: 'Approved', count: approvedCount },
-              { id: 'PAID', label: 'Paid', count: paidCount },
-            ].map(({ id, label, count }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setStatusFilter(id)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-all ${
-                  statusFilter === id
-                    ? 'bg-white dark:bg-slate-800 text-primary-600 dark:text-primary-300 shadow-xs font-bold'
-                    : 'text-text-muted hover:text-text'
-                }`}
-              >
-                <span>{label}</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                    statusFilter === id
-                      ? 'bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300'
-                      : 'bg-slate-200 dark:bg-slate-800 text-text-muted'
-                  }`}
-                >
-                  {count}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          {/* Action Buttons */}
-          <div className="flex items-center gap-1.5 ml-auto lg:ml-0">
-            <Button
+      <ModulePageCard.Toolbar>
+        <ModuleToolbar>
+          <ModuleToolbarSearch>
+            <SearchInput
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search title, vendor, or ref..."
               size="sm"
-              variant="outline"
-              icon={FiRefreshCw}
-              onClick={loadData}
-              loading={loading}
-            >
+            />
+          </ModuleToolbarSearch>
+
+          <ModuleToolbarActions>
+            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-900/40 px-2 py-1 rounded-lg border border-border text-xs">
+              <FiTag className="w-3.5 h-3.5 text-text-muted" />
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="bg-transparent text-text text-xs border-none focus:outline-hidden font-medium cursor-pointer"
+              >
+                <option value="ALL">All Categories</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1 bg-slate-100/80 dark:bg-slate-900/60 p-1 rounded-lg border border-border">
+              {[
+                { id: null, label: 'All', count: totalCount },
+                { id: 'PENDING', label: 'Pending', count: pendingCount },
+                { id: 'APPROVED', label: 'Approved', count: approvedCount },
+                { id: 'PAID', label: 'Paid', count: paidCount },
+              ].map(({ id, label, count }) => {
+                const active = statusFilter === id;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => setStatusFilter(id)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition-all ${
+                      active
+                        ? 'bg-card-bg text-primary-600 dark:text-primary-300 shadow-xs font-bold'
+                        : 'text-text-muted hover:text-text'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <span className="text-[10px] px-1.5 rounded-full font-bold bg-slate-200/80 dark:bg-slate-800 text-text-muted">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <Button size="sm" variant="outline" icon={FiRefreshCw} onClick={loadData} loading={loading}>
               Refresh
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              icon={FiTag}
-              onClick={() => setCategoryModalOpen(true)}
-            >
+
+            <Button size="sm" variant="outline" icon={FiTag} onClick={() => setCategoryModalOpen(true)}>
               + Category
             </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              icon={FiPlus}
-              onClick={() => setExpenseModalOpen(true)}
-            >
+
+            <Button size="sm" variant="primary" icon={FiPlus} onClick={() => setExpenseModalOpen(true)}>
               Record Expense
             </Button>
-          </div>
-        </div>
-      </div>
+          </ModuleToolbarActions>
+        </ModuleToolbar>
+      </ModulePageCard.Toolbar>
 
-      {/* ── Enterprise Data Table / Card ── */}
-      <div className="bg-card rounded-xl border border-border overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-slate-50/90 dark:bg-slate-900/70 text-text-muted uppercase text-[10px] font-bold tracking-wider border-b border-border">
-                <th className="py-3 px-4">Expense No</th>
-                <th className="py-3 px-3">Title &amp; Category</th>
-                <th className="py-3 px-3">Vendor / Payee</th>
-                <th className="py-3 px-3">Amount</th>
-                <th className="py-3 px-3">Date</th>
-                <th className="py-3 px-3">Payment Mode</th>
-                <th className="py-3 px-3">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {filteredExpenses.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-16 px-4 text-center">
-                    <EmptyState
-                      icon={FiTrendingDown}
-                      title={
-                        searchQuery
-                          ? 'No matching expenses found'
-                          : statusFilter !== 'ALL'
-                          ? `No ${statusFilter.toLowerCase()} expenses`
-                          : 'No expenses logged'
-                      }
-                      description={
-                        searchQuery
-                          ? 'Try refining your search keyword or clearing filters.'
-                          : 'Branch and operational expenses will appear here once recorded.'
-                      }
-                      actionLabel="+ Record Expense"
-                      onAction={() => setExpenseModalOpen(true)}
-                    />
-                  </td>
-                </tr>
-              ) : (
-                filteredExpenses.map((exp) => (
-                  <tr
-                    key={exp.id}
-                    className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors"
-                  >
-                    <td className="py-3 px-4 font-mono font-bold text-text">
-                      <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">
-                        {exp.expenseNo}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className="font-bold text-text block leading-tight">
-                        {exp.title}
-                      </span>
-                      <span className="text-[10px] text-text-muted mt-0.5 inline-flex items-center gap-1">
-                        <FiTag className="w-2.5 h-2.5" />
-                        {exp.category?.name || 'General'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-text font-medium">
-                      {exp.vendorName || <span className="text-text-muted italic">—</span>}
-                    </td>
-                    <td className="py-3 px-3 font-bold text-rose-600 dark:text-rose-400 tabular-nums text-sm">
-                      -{formatMoney(exp.amount)}
-                    </td>
-                    <td className="py-3 px-3 text-text-muted">
-                      <span className="block font-medium text-text">
-                        {new Date(exp.expenseDate).toLocaleDateString('en-IN', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                        })}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className="font-semibold text-text block">
-                        {exp.paymentMethod}
-                      </span>
-                      {exp.referenceNo && (
-                        <span className="font-mono text-[10px] text-text-muted block">
-                          {exp.referenceNo}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-3">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                          exp.status === 'PAID'
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
-                            : exp.status === 'APPROVED'
-                            ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border-blue-200 dark:border-blue-800/60'
-                            : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-800/60'
-                        }`}
-                      >
-                        {exp.status === 'PENDING' && <FiClock className="w-3 h-3" />}
-                        {exp.status === 'APPROVED' && <FiCheck className="w-3 h-3" />}
-                        {exp.status === 'PAID' && <FiDollarSign className="w-3 h-3" />}
-                        {exp.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      {exp.status === 'PENDING' && (
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          icon={FiCheck}
-                          onClick={() => handleApprove(exp)}
-                        >
-                          Approve
-                        </Button>
-                      )}
-                      {exp.status === 'APPROVED' && (
-                        <Button
-                          size="xs"
-                          variant="primary"
-                          icon={FiDollarSign}
-                          className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                          onClick={() => handlePay(exp)}
-                        >
-                          Pay Expense
-                        </Button>
-                      )}
-                      {exp.status === 'PAID' && (
-                        <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
-                          Disbursed
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <ModulePageCard.Table className="flex-1 min-h-0">
+        <DataGrid
+          columns={columns}
+          rowData={filteredExpenses}
+          loading={loading}
+          pagination
+          paginationPageSize={25}
+          paginationPageSizeOptions={[10, 25, 50, 100]}
+          height="100%"
+          emptyTitle={
+            searchQuery
+              ? 'No matching expenses found'
+              : statusFilter
+              ? `No ${statusFilter.toLowerCase()} expenses`
+              : 'No expenses logged'
+          }
+          emptyDescription={
+            searchQuery
+              ? 'Try refining your search keyword or clearing filters.'
+              : 'Branch and operational expenses will appear here once recorded.'
+          }
+          emptyActionLabel="+ Record Expense"
+          onEmptyAction={() => setExpenseModalOpen(true)}
+          getRowId={(p) => p.data.id}
+        />
+      </ModulePageCard.Table>
 
       {/* ── Record Expense Modal ── */}
       <Modal
@@ -492,19 +451,10 @@ export default function ExpensesTab() {
         size="md"
         footer={
           <div className="flex items-center justify-between w-full">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setExpenseModalOpen(false)}
-            >
+            <Button variant="ghost" size="sm" onClick={() => setExpenseModalOpen(false)}>
               Cancel
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleCreateExpense}
-              loading={submitting}
-            >
+            <Button variant="primary" size="sm" onClick={handleCreateExpense} loading={submitting}>
               Save Expense
             </Button>
           </div>
@@ -512,9 +462,7 @@ export default function ExpensesTab() {
       >
         <form onSubmit={handleCreateExpense} className="space-y-4 text-xs">
           <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Expense Title *
-            </label>
+            <label className="block font-semibold text-text mb-1">Expense Title *</label>
             <Input
               type="text"
               value={title}
@@ -526,13 +474,11 @@ export default function ExpensesTab() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Category *
-              </label>
+              <label className="block font-semibold text-text mb-1">Category *</label>
               <select
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white text-xs focus:ring-1 focus:ring-primary-500"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-card-bg text-text text-xs focus:ring-1 focus:ring-primary-500"
                 required
               >
                 {categories.map((c) => (
@@ -544,9 +490,7 @@ export default function ExpensesTab() {
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Amount (INR) *
-              </label>
+              <label className="block font-semibold text-text mb-1">Amount *</label>
               <Input
                 type="number"
                 step="0.01"
@@ -561,9 +505,7 @@ export default function ExpensesTab() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Vendor / Payee Name
-              </label>
+              <label className="block font-semibold text-text mb-1">Vendor / Payee Name</label>
               <Input
                 type="text"
                 value={vendorName}
@@ -573,13 +515,11 @@ export default function ExpensesTab() {
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Payment Method
-              </label>
+              <label className="block font-semibold text-text mb-1">Payment Method</label>
               <select
                 value={paymentMethod}
                 onChange={(e) => setPaymentMethod(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white text-xs focus:ring-1 focus:ring-primary-500"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-card-bg text-text text-xs focus:ring-1 focus:ring-primary-500"
               >
                 <option value="BANK_TRANSFER">Bank Transfer</option>
                 <option value="UPI">UPI / QR</option>
@@ -591,9 +531,7 @@ export default function ExpensesTab() {
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Reference / Invoice No
-            </label>
+            <label className="block font-semibold text-text mb-1">Reference / Invoice No</label>
             <Input
               type="text"
               value={referenceNo}
@@ -603,14 +541,12 @@ export default function ExpensesTab() {
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Internal Notes (Optional)
-            </label>
+            <label className="block font-semibold text-text mb-1">Internal Notes (Optional)</label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               rows={2}
-              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-900 dark:text-white text-xs focus:ring-1 focus:ring-primary-500"
+              className="w-full px-3 py-2 rounded-lg border border-border bg-card-bg text-text text-xs focus:ring-1 focus:ring-primary-500"
             />
           </div>
         </form>
@@ -624,19 +560,10 @@ export default function ExpensesTab() {
         size="sm"
         footer={
           <div className="flex items-center justify-between w-full">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setCategoryModalOpen(false)}
-            >
+            <Button variant="ghost" size="sm" onClick={() => setCategoryModalOpen(false)}>
               Cancel
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleCreateCategory}
-              loading={submitting}
-            >
+            <Button variant="primary" size="sm" onClick={handleCreateCategory} loading={submitting}>
               Create Category
             </Button>
           </div>
@@ -644,9 +571,7 @@ export default function ExpensesTab() {
       >
         <form onSubmit={handleCreateCategory} className="space-y-4 text-xs">
           <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Category Name *
-            </label>
+            <label className="block font-semibold text-text mb-1">Category Name *</label>
             <Input
               type="text"
               value={catName}
@@ -657,9 +582,7 @@ export default function ExpensesTab() {
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Category Code *
-            </label>
+            <label className="block font-semibold text-text mb-1">Category Code *</label>
             <Input
               type="text"
               value={catCode}

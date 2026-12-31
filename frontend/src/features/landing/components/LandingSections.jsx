@@ -43,6 +43,7 @@ import {
   LANDING_WORKSPACES,
 } from '../../../config/landing.config';
 import { ROUTES } from '../../../config/routes';
+import { useCompanyBrand } from '../../organization/CompanyRuntime';
 import { pageEase } from '../../../theme/pageMotion';
 
 const ICONS = {
@@ -343,6 +344,11 @@ export function LandingAnalytics() {
 }
 
 export function LandingMultiBranch() {
+  const brand = useCompanyBrand();
+  const orgName = brand?.name || LANDING_BRAND.name;
+  const branchList = Array.isArray(brand?.branches) && brand.branches.length > 0
+    ? brand.branches.slice(0, 4).map((b) => b?.name || b?.city || b?.code).filter(Boolean)
+    : ['Branch 01', 'Branch 02', 'Branch 03', 'Branch 04'];
   return (
     <section className="landing-section landing-section--soft" aria-labelledby="org-title">
       <div className="landing-container landing-split">
@@ -358,9 +364,9 @@ export function LandingMultiBranch() {
         </Reveal>
         <Reveal>
           <div className="landing-org-tree">
-            <div className="landing-org-root">{LANDING_BRAND.name}</div>
+            <div className="landing-org-root">{orgName}</div>
             <div className="landing-org-branches">
-              {['Branch 01', 'Branch 02', 'Branch 03', 'Branch 04'].map((b) => (
+              {branchList.map((b) => (
                 <div key={b} className="landing-org-branch">{b}</div>
               ))}
             </div>
@@ -479,6 +485,7 @@ export function LandingDestinations() {
 
 
 export function LandingContactSection() {
+  const brand = useCompanyBrand();
   const [formType, setFormType] = useState('ENQUIRY'); // 'ENQUIRY' | 'CONSULTATION'
   const [formData, setFormData] = useState({
     name: '',
@@ -863,7 +870,7 @@ export function LandingContactSection() {
                   </div>
                   <div>
                     <strong className="block text-slate-900 dark:text-white text-xs font-bold uppercase tracking-wider">Head Office</strong>
-                    <span>A/120, Tirupati Society, Near Balaji Bungalows, Savaliya Circle, Yogi Chowk, Surat, Gujarat 395010</span>
+                    <span>{brand?.fullAddress || 'Head Office Address'}</span>
                   </div>
                 </div>
 
@@ -873,7 +880,9 @@ export function LandingContactSection() {
                   </div>
                   <div>
                     <strong className="block text-slate-900 dark:text-white text-xs font-bold uppercase tracking-wider">Direct Counselling Phone</strong>
-                    <a href="tel:+919825011111" className="hover:text-primary transition font-semibold">+91 98250 11111</a>
+                    <a href={`tel:${(brand?.phone || '').replace(/\s+/g, '') || '#'}`} className="hover:text-primary transition font-semibold">
+                      {brand?.phone || 'Counselling Desk'}
+                    </a>
                   </div>
                 </div>
 
@@ -883,7 +892,9 @@ export function LandingContactSection() {
                   </div>
                   <div>
                     <strong className="block text-slate-900 dark:text-white text-xs font-bold uppercase tracking-wider">Email Assistance</strong>
-                    <a href="mailto:support@3niinfotech.com" className="hover:text-primary transition font-semibold">support@3niinfotech.com</a>
+                    <a href={`mailto:${brand?.email || LANDING_BRAND.supportEmail}`} className="hover:text-primary transition font-semibold">
+                      {brand?.email || LANDING_BRAND.supportEmail}
+                    </a>
                   </div>
                 </div>
 
@@ -923,6 +934,8 @@ export function LandingContactSection() {
 }
 
 export function LandingFinalCta() {
+  const brand = useCompanyBrand();
+  const supportEmail = brand?.email || LANDING_BRAND.supportEmail;
   return (
     <section id="cta" className="landing-cta" aria-labelledby="cta-title">
       <div className="landing-container">
@@ -932,7 +945,7 @@ export function LandingFinalCta() {
         </p>
         <div className="landing-hero__actions">
           <a href="#workspaces" className="landing-btn landing-btn--primary">Get Started</a>
-          <a href={`mailto:${LANDING_BRAND.supportEmail}`} className="landing-btn landing-btn--secondary">Talk to an Expert</a>
+          <a href={`mailto:${supportEmail}`} className="landing-btn landing-btn--secondary">Talk to an Expert</a>
         </div>
       </div>
     </section>
@@ -940,7 +953,8 @@ export function LandingFinalCta() {
 }
 
 export function LandingFooter({ companyName }) {
-  const name = companyName || LANDING_BRAND.name;
+  const brand = useCompanyBrand();
+  const name = companyName || brand?.name || LANDING_BRAND.name;
   const year = new Date().getFullYear();
 
   return (

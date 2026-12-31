@@ -36,9 +36,12 @@ import Avatar from '../../components/ui/Avatar';
 import { resolveStudentPhotoUrl } from '../../features/student/config/studentDocument.config';
 import { getDocumentUrl } from '../../features/enquiry/config/enquiryDocument.config';
 import CountryFlagLabel from '../../components/ui/CountryFlagLabel';
+import { useCompanyBrand } from '../../features/organization/CompanyRuntime';
 import './student-dashboard.theme.css';
 
 export default function StudentProfilePage() {
+  const brand = useCompanyBrand();
+  const supportEmail = brand?.email || 'support@crm.local';
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
@@ -729,7 +732,7 @@ export default function StudentProfilePage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.8125rem', color: '#475569', marginBottom: '1rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <FiMail style={{ color: '#2563eb' }} />
-                  <span>{counselor?.email || 'support@3niinfotech.com'}</span>
+                  <span>{counselor?.email || supportEmail}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <FiPhone style={{ color: '#10b981' }} />

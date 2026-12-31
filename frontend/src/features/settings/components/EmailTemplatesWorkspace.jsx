@@ -21,6 +21,7 @@ import {
 import ContentLoader from '../../../components/ui/ContentLoader';
 import { apiGet, apiPut, apiPost, apiDelete } from '../../../api/apiClient';
 import toastService from '../../../services/toast/toast.service';
+import { useCompanyBrand } from '../../organization/CompanyRuntime';
 
 const CATEGORY_TABS = [
   { id: 'all', label: 'All Lifecycle Templates' },
@@ -30,7 +31,7 @@ const CATEGORY_TABS = [
   { id: 'Operations', label: 'Operations' },
 ];
 
-const PRESET_MESSAGES = [
+const buildPresetMessages = (brandName, brandWebsite) => [
   {
     label: 'Custom Blank Email',
     subject: '',
@@ -42,17 +43,17 @@ const PRESET_MESSAGES = [
     label: 'Campus Orientation & Document Submission',
     subject: 'Important Notice: Campus Orientation & Document Verification Desk',
     message:
-      'We are pleased to invite you to our upcoming Orientation and Document Verification Desk at 3ni InfoTech.\n\nPlease carry your original academic marksheets, degree certificates, passport copies, and language test scorecards.\n\nOur advisory team will be present to review university conditional offers and finalize visa lodging requirements.',
+      `We are pleased to invite you to our upcoming Orientation and Document Verification Desk at ${brandName}.\n\nPlease carry your original academic marksheets, degree certificates, passport copies, and language test scorecards.\n\nOur advisory team will be present to review university conditional offers and finalize visa lodging requirements.`,
     ctaText: 'View Orientation Details',
-    ctaUrl: 'https://www.3niinfotech.com',
+    ctaUrl: brandWebsite || '',
   },
   {
     label: 'Upcoming University Admissions Fair',
     subject: 'Invitation: Global University Admissions Fair & Spot Assessment',
     message:
-      'Representatives from premier Canadian, UK, and Australian institutions are visiting 3ni InfoTech for spot assessments and conditional scholarship evaluations.\n\nAttend with your academic transcripts to receive on-spot eligibility checks and fee waivers.',
+      `Representatives from premier Canadian, UK, and Australian institutions are visiting ${brandName} for spot assessments and conditional scholarship evaluations.\n\nAttend with your academic transcripts to receive on-spot eligibility checks and fee waivers.`,
     ctaText: 'Register for Admissions Fair',
-    ctaUrl: 'https://www.3niinfotech.com',
+    ctaUrl: brandWebsite || '',
   },
   {
     label: 'Pre-Departure & Visa Briefing',
@@ -60,7 +61,7 @@ const PRESET_MESSAGES = [
     message:
       'Congratulations on your study visa grant! We are hosting a mandatory Pre-Departure Briefing covering immigration checkpoint guidelines, student accommodation, SIM cards, and student forex accounts.\n\nPlease join on time.',
     ctaText: 'Pre-Departure Checklist',
-    ctaUrl: 'https://www.3niinfotech.com',
+    ctaUrl: brandWebsite || '',
   },
   {
     label: 'Internal Staff Operations Notice',
@@ -68,11 +69,19 @@ const PRESET_MESSAGES = [
     message:
       'All counselors, teachers, and visa executives are requested to complete pending milestone updates in the CRM before the end of the day.\n\nEnsure that all student documentation and intake notes are completely synced.',
     ctaText: 'Open CRM Tasks',
-    ctaUrl: 'https://www.3niinfotech.com',
+    ctaUrl: brandWebsite || '',
   },
 ];
 
 export default function EmailTemplatesWorkspace() {
+  const brand = useCompanyBrand();
+  const brandName = brand?.portalTitle || brand?.name || 'CRM';
+  const brandWebsite = brand?.website || '';
+  const presetMessages = useMemo(
+    () => buildPresetMessages(brandName, brandWebsite),
+    [brandName, brandWebsite]
+  );
+
   // Top Workspace Tab: 'templates' | 'history'
   const [activeMainTab, setActiveMainTab] = useState('templates');
 
@@ -125,13 +134,13 @@ export default function EmailTemplatesWorkspace() {
   const [customEmail, setCustomEmail] = useState('');
 
   // Content
-  const [composeSubject, setComposeSubject] = useState('Important Update from 3ni InfoTech');
+  const [composeSubject, setComposeSubject] = useState(() => `Important Update from ${brandName}`);
   const [composeMessage, setComposeMessage] = useState(
     'We are writing to share an important advisory regarding your overseas application and academic schedule.\n\nPlease review your portal updates or reach out to your assigned counselor if you require any assistance.'
   );
   const [includeCta, setIncludeCta] = useState(false);
   const [ctaText, setCtaText] = useState('Visit Student Portal');
-  const [ctaUrl, setCtaUrl] = useState('https://www.3niinfotech.com');
+  const [ctaUrl, setCtaUrl] = useState(() => brand?.website || '');
 
   const [composePreviewHtml, setComposePreviewHtml] = useState('');
   const [generatingPreview, setGeneratingPreview] = useState(false);
@@ -434,15 +443,15 @@ export default function EmailTemplatesWorkspace() {
   // Dynamic Page Title in Email Hub
   useEffect(() => {
     if (composeOpen) {
-      document.title = 'Compose & Send Email | 3ni InfoTech';
+      document.title = `Compose & Send Email | ${brandName}`;
     } else if (activeTemplate) {
-      document.title = `${activeTemplate.name} — Preview | 3ni InfoTech`;
+      document.title = `${activeTemplate.name} — Preview | ${brandName}`;
     } else if (activeMainTab === 'history') {
-      document.title = 'Sent Email History & Logs | 3ni InfoTech';
+      document.title = `Sent Email History & Logs | ${brandName}`;
     } else {
-      document.title = 'Email Lifecycle Templates | 3ni InfoTech';
+      document.title = `Email Lifecycle Templates | ${brandName}`;
     }
-  }, [composeOpen, activeTemplate, activeMainTab]);
+  }, [composeOpen, activeTemplate, activeMainTab, brandName]);
 
   // Filter students in dropdown
   const filteredStudents = useMemo(() => {
@@ -463,7 +472,7 @@ export default function EmailTemplatesWorkspace() {
     if (preset.ctaText) {
       setIncludeCta(true);
       setCtaText(preset.ctaText);
-      setCtaUrl(preset.ctaUrl || 'https://www.3niinfotech.com');
+      setCtaUrl(preset.ctaUrl || brandWebsite || '');
     } else {
       setIncludeCta(false);
     }
@@ -523,7 +532,7 @@ export default function EmailTemplatesWorkspace() {
     if (log.ctaText) {
       setIncludeCta(true);
       setCtaText(log.ctaText);
-      setCtaUrl(log.ctaUrl || 'https://www.3niinfotech.com');
+      setCtaUrl(log.ctaUrl || brandWebsite || '');
     } else {
       setIncludeCta(false);
     }
@@ -603,17 +612,18 @@ export default function EmailTemplatesWorkspace() {
             Hostinger SMTP Active
           </span>
 
-          {/* Test Email Target Input */}
+          {/* Test Email Target Input (supports 1 or multiple comma-separated emails) */}
           <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/80 p-1 rounded-lg border border-slate-200 dark:border-slate-700">
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 pl-2">
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 pl-2 whitespace-nowrap">
               Send Tests To:
             </span>
             <input
-              type="email"
+              type="text"
               value={overrideTo}
               onChange={(e) => setOverrideTo(e.target.value)}
-              placeholder="kachhadiyadarshil2@gmail.com"
-              className="text-xs px-2.5 py-1 rounded bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-600 font-mono w-52 focus:outline-none focus:border-primary-500"
+              title="Enter one or multiple comma-separated test email IDs"
+              placeholder="test1@gmail.com, test2@gmail.com"
+              className="text-xs px-2.5 py-1 rounded bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-600 font-mono w-64 focus:outline-none focus:border-primary-500"
             />
             <button
               type="button"
@@ -1232,8 +1242,8 @@ export default function EmailTemplatesWorkspace() {
                       <select
                         onChange={(e) => {
                           const idx = Number(e.target.value);
-                          if (!isNaN(idx) && PRESET_MESSAGES[idx]) {
-                            handleApplyPreset(PRESET_MESSAGES[idx]);
+                          if (!isNaN(idx) && presetMessages[idx]) {
+                            handleApplyPreset(presetMessages[idx]);
                           }
                         }}
                         defaultValue=""
@@ -1242,7 +1252,7 @@ export default function EmailTemplatesWorkspace() {
                         <option value="" disabled>
                           -- Choose a preset message starter --
                         </option>
-                        {PRESET_MESSAGES.map((preset, idx) => (
+                        {presetMessages.map((preset, idx) => (
                           <option key={idx} value={idx}>
                             {preset.label}
                           </option>
@@ -1322,7 +1332,7 @@ export default function EmailTemplatesWorkspace() {
                     <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-200 dark:border-slate-800">
                       <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                         <FiEye className="w-3.5 h-3.5 text-blue-600" />
-                        Live Inbox Preview (Official 3ni Layout)
+                        Live Inbox Preview (Official {brandName} Layout)
                       </span>
                       {generatingPreview && (
                         <span className="text-[10px] text-slate-400 animate-pulse">

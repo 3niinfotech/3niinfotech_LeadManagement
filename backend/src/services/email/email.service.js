@@ -79,11 +79,31 @@ async function getTransporter() {
   }
 }
 
-let dynamicOverrideEmail = process.env.EMAIL_OVERRIDE_TO || 'kachhadiyadarshil2@gmail.com';
+function normalizeOverrideEmails(raw) {
+  if (!raw) return null;
+  const list = String(raw)
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+  return list.length ? [...new Set(list)].join(', ') : null;
+}
+
+let dynamicOverrideEmail = normalizeOverrideEmails(process.env.EMAIL_OVERRIDE_TO || 'kachhadiyadarshil2@gmail.com');
 let overrideEnabled = process.env.EMAIL_OVERRIDE_ENABLED !== 'false';
 
 export function setOverrideEmailConfig({ email, enabled }) {
-  if (email !== undefined) dynamicOverrideEmail = email ? String(email).trim().toLowerCase() : null;
+  if (email !== undefined) {
+    const trimmed = email ? String(email).trim() : '';
+    if (!trimmed) {
+      dynamicOverrideEmail = null;
+    } else {
+      const normalized = normalizeOverrideEmails(trimmed);
+      if (!normalized) {
+        throw new Error('Please enter one or more valid email addresses (comma-separated)');
+      }
+      dynamicOverrideEmail = normalized;
+    }
+  }
   if (enabled !== undefined) overrideEnabled = Boolean(enabled);
 }
 
@@ -139,7 +159,11 @@ export async function safeSendEmail({
     const fromAddress = `"${config.smtp?.fromName || defaultFromName}" <${config.smtp?.fromEmail || defaultFromEmail}>`;
 
     const override = getOverrideEmailConfig();
-    const isOverridden = override.enabled && override.overrideEmail && override.overrideEmail.toLowerCase() !== String(to).toLowerCase();
+    const overrideList = override.overrideEmail
+      ? override.overrideEmail.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
+      : [];
+    const recipientNorm = String(to).trim().toLowerCase();
+    const isOverridden = override.enabled && overrideList.length > 0 && !(overrideList.length === 1 && overrideList[0] === recipientNorm);
 
     const targetRecipient = isOverridden ? override.overrideEmail : to;
     const finalSubject = isOverridden ? `[TEST for ${to}] ${subject}` : subject;

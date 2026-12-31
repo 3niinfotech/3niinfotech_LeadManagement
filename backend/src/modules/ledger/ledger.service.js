@@ -1,9 +1,27 @@
 import prisma from '../../config/database.js';
+import { isPlatformGlobalUser, requireTenantCompany } from '../../utils/tenant.util.js';
+
+function ledgerTenantWhere(user) {
+  if (!user || isPlatformGlobalUser(user)) return {};
+  const companyId = requireTenantCompany(user);
+  return {
+    OR: [
+      { branch: { companyId, deletedAt: null } },
+      { createdBy: { companyId } },
+    ],
+  };
+}
+
+function safeCsvCell(val) {
+  const str = String(val ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
 
 export const ledgerService = {
-  getAll: async (query) => {
+  getAll: async (query, user = null) => {
     const { branchId, entryType, from, to, page = 1, limit = 50 } = query || {};
-    const where = {};
+    const where = { ...ledgerTenantWhere(user) };
 
     if (branchId) where.branchId = branchId;
     if (entryType && entryType !== 'ALL') where.entryType = entryType;
@@ -48,9 +66,9 @@ export const ledgerService = {
     };
   },
 
-  getSummary: async (query) => {
+  getSummary: async (query, user = null) => {
     const { branchId, from, to } = query || {};
-    const where = {};
+    const where = { ...ledgerTenantWhere(user) };
     if (branchId) where.branchId = branchId;
     if (from || to) {
       where.createdAt = {};
@@ -84,9 +102,9 @@ export const ledgerService = {
     };
   },
 
-  exportCSV: async (query) => {
+  exportCSV: async (query, user = null) => {
     const { branchId, entryType, from, to } = query || {};
-    const where = {};
+    const where = { ...ledgerTenantWhere(user) };
     if (branchId) where.branchId = branchId;
     if (entryType && entryType !== 'ALL') where.entryType = entryType;
     if (from || to) {
@@ -113,15 +131,15 @@ export const ledgerService = {
       const debit = !e.isCredit ? Number(e.amount).toFixed(2) : '0.00';
       const credit = e.isCredit ? Number(e.amount).toFixed(2) : '0.00';
       return [
-        `"${e.entryNo}"`,
-        `"${new Date(e.createdAt).toISOString().replace('T', ' ').slice(0, 19)}"`,
-        `"${e.entryType}"`,
-        `"${debit}"`,
-        `"${credit}"`,
-        `"${Number(e.balanceAfter).toFixed(2)}"`,
-        `"${(e.description || '').replace(/"/g, '""')}"`,
-        `"${e.branch?.name || 'General'}"`,
-        `"${e.createdBy ? `${e.createdBy.firstName} ${e.createdBy.lastName}` : 'System'}"`,
+        safeCsvCell(e.entryNo),
+        safeCsvCell(new Date(e.createdAt).toISOString().replace('T', ' ').slice(0, 19)),
+        safeCsvCell(e.entryType),
+        safeCsvCell(debit),
+        safeCsvCell(credit),
+        safeCsvCell(Number(e.balanceAfter).toFixed(2)),
+        safeCsvCell(e.description || ''),
+        safeCsvCell(e.branch?.name || 'General'),
+        safeCsvCell(e.createdBy ? `${e.createdBy.firstName} ${e.createdBy.lastName}` : 'System'),
       ].join(',');
     });
 

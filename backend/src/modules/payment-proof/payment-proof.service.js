@@ -3,6 +3,13 @@ import { AppError } from '../../utils/response.util.js';
 import { auditLog } from '../../middleware/audit.middleware.js';
 import { paymentService } from '../invoice/payment.service.js';
 import { notifyFinancialEvent } from '../notification/notification.dispatcher.js';
+import { assertStudentInTenant, isPlatformGlobalUser, requireTenantCompany } from '../../utils/tenant.util.js';
+
+function proofTenantWhere(user) {
+  if (!user || isPlatformGlobalUser(user)) return {};
+  const companyId = requireTenantCompany(user);
+  return { student: { branch: { companyId, deletedAt: null } } };
+}
 
 export const paymentProofService = {
   create: async (data, userId, req) => {
@@ -11,6 +18,13 @@ export const paymentProofService = {
     if (!amount || Number(amount) <= 0) throw new AppError('Valid amount is required', 400);
     if (!transactionRef) throw new AppError('Transaction reference / UTR is required', 400);
     if (!proofDocumentUrl) throw new AppError('Proof document URL is required', 400);
+    const trimmedDocUrl = String(proofDocumentUrl).trim();
+    if (!/^(\/|https?:\/\/)/i.test(trimmedDocUrl)) {
+      throw new AppError('Proof document URL must be a valid upload path or http(s) URL', 400);
+    }
+    if (req?.user) {
+      await assertStudentInTenant(studentId, req.user);
+    }
 
     const proof = await prisma.paymentProof.create({
       data: {
@@ -20,7 +34,7 @@ export const paymentProofService = {
         amount: Number(amount),
         paymentMode: (paymentMode || 'BANK_TRANSFER').toUpperCase(),
         transactionRef,
-        proofDocumentUrl,
+        proofDocumentUrl: trimmedDocUrl,
         notes: notes || null,
         status: 'PENDING',
       },
@@ -57,9 +71,9 @@ export const paymentProofService = {
     return proof;
   },
 
-  getAll: async (query) => {
+  getAll: async (query, user = null) => {
     const { status, studentId, invoiceId } = query || {};
-    const where = {};
+    const where = { ...proofTenantWhere(user) };
     if (status && status !== 'ALL') where.status = status;
     if (studentId) where.studentId = studentId;
     if (invoiceId) where.invoiceId = invoiceId;
@@ -76,9 +90,9 @@ export const paymentProofService = {
     });
   },
 
-  getById: async (id) => {
-    const proof = await prisma.paymentProof.findUnique({
-      where: { id },
+  getById: async (id, user = null) => {
+    const proof = await prisma.paymentProof.findFirst({
+      where: { id, ...proofTenantWhere(user) },
       include: {
         student: { select: { id: true, firstName: true, lastName: true, studentCode: true, email: true, phone: true } },
         invoice: { select: { id: true, invoiceNo: true, total: true, amountPaid: true, currency: true } },
@@ -95,8 +109,8 @@ export const paymentProofService = {
       throw new AppError('Status must be either APPROVED or REJECTED', 400);
     }
 
-    const proof = await prisma.paymentProof.findUnique({
-      where: { id },
+    const proof = await prisma.paymentProof.findFirst({
+      where: { id, ...proofTenantWhere(req?.user) },
       include: { invoice: true },
     });
 

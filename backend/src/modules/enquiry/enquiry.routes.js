@@ -4,7 +4,9 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { authenticate, authorize } from '../../middleware/auth.middleware.js';
+import { publicFormLimiter } from '../../middleware/rateLimit.middleware.js';
 import { PERMISSIONS } from '../../config/permissions.js';
+import { documentFileFilter, safeUploadFilename } from '../../utils/uploadGuard.util.js';
 import * as enquiryController from './enquiry.controller.js';
 import { normalizeDocumentCategory } from './enquiryDocument.config.js';
 
@@ -19,18 +21,24 @@ fs.mkdirSync(noteAttachmentDir, { recursive: true });
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, uploadDir),
   filename: (_req, file, cb) => {
-    const safe = String(file.originalname || 'file').replace(/\s+/g, '-').replace(/[^\w.\-()]+/g, '');
-    cb(null, `${Date.now()}-${safe || 'file'}`);
+    cb(null, `${Date.now()}-${safeUploadFilename(file.originalname)}`);
   },
 });
 
-const fileUpload = multer({ storage });
-const memoryUpload = multer({ storage: multer.memoryStorage() });
+const fileUpload = multer({
+  storage,
+  limits: { fileSize: 25 * 1024 * 1024 },
+  fileFilter: documentFileFilter,
+});
+const memoryUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: documentFileFilter,
+});
 const voiceNoteStorage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, voiceNoteDir),
   filename: (_req, file, cb) => {
-    const safe = String(file.originalname || 'audio').replace(/\s+/g, '-').replace(/[^\w.\-()]+/g, '');
-    cb(null, `${Date.now()}-${safe || 'audio'}`);
+    cb(null, `${Date.now()}-${safeUploadFilename(file.originalname, 'audio')}`);
   },
 });
 const voiceNoteUpload = multer({
@@ -44,13 +52,13 @@ const voiceNoteUpload = multer({
 const noteAttachmentStorage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, noteAttachmentDir),
   filename: (_req, file, cb) => {
-    const safe = String(file.originalname || 'file').replace(/\s+/g, '-').replace(/[^\w.\-()]+/g, '');
-    cb(null, `${Date.now()}-${safe || 'file'}`);
+    cb(null, `${Date.now()}-${safeUploadFilename(file.originalname)}`);
   },
 });
 const noteAttachmentUpload = multer({
   storage: noteAttachmentStorage,
   limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: documentFileFilter,
 });
 
 const    router = Router();
@@ -61,8 +69,8 @@ const remove = authorize(PERMISSIONS.ENQUIRIES_DELETE);
 const exportPerm = authorize(PERMISSIONS.ENQUIRIES_EXPORT);
 
 // Public contact & consultation booking forms
-router.post('/public/contact', enquiryController.submitPublicEnquiry);
-router.post('/public/consultation', enquiryController.bookPublicConsultation);
+router.post('/public/contact', publicFormLimiter, enquiryController.submitPublicEnquiry);
+router.post('/public/consultation', publicFormLimiter, enquiryController.bookPublicConsultation);
 
 router.use(authenticate);
 

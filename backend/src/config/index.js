@@ -6,8 +6,37 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config();
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
+const env = process.env.NODE_ENV || 'development';
+const WEAK_SECRETS = new Set([
+  'your-access-secret-change-in-production',
+  'your-refresh-secret-change-in-production',
+  'secret',
+  'changeme',
+  'dev-secret',
+]);
+
+function resolveCorsOrigin() {
+  const raw = process.env.CORS_ORIGIN;
+  if (raw && raw !== '*') {
+    const list = raw.split(',').map((s) => s.trim()).filter(Boolean);
+    return list.length === 1 ? list[0] : list;
+  }
+  if (env === 'production') {
+    return process.env.CLIENT_URL || false;
+  }
+  return true;
+}
+
+if (env === 'production') {
+  const a = process.env.JWT_ACCESS_SECRET;
+  const r = process.env.JWT_REFRESH_SECRET;
+  if (!a || !r || a.length < 24 || r.length < 24 || WEAK_SECRETS.has(a) || WEAK_SECRETS.has(r)) {
+    throw new Error('[SECURITY] Strong JWT_ACCESS_SECRET and JWT_REFRESH_SECRET (min 24 chars) are required in production.');
+  }
+}
+
 const config = {
-  env: process.env.NODE_ENV || 'development',
+  env,
   port: parseInt(process.env.PORT, 10) || 5000,
   database: {
     url: process.env.DATABASE_URL,
@@ -19,7 +48,7 @@ const config = {
     refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
   },
   cors: {
-    origin: process.env.CORS_ORIGIN || true,
+    origin: resolveCorsOrigin(),
     credentials: true,
   },
   upload: {

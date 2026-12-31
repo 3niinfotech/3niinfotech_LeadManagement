@@ -22,8 +22,7 @@ import {
   numberToWords,
   INVOICE_STATUS_OPTIONS,
 } from '../config/feesConstants';
-import { useCompanyRuntime } from '../../organization/CompanyRuntime';
-import { resolvePublicAssetUrl } from '../../../config/company-settings.config';
+import { useCompanyBrand } from '../../organization/CompanyRuntime';
 import toastService from '../../../services/toast/toast.service';
 import alertService from '../../../services/alert/alert.service';
 import CollectPaymentModal from './CollectPaymentModal';
@@ -80,7 +79,7 @@ export default function InvoiceDetailModal({
   const { data: invoice, isLoading, isFetching, refetch } = useGetInvoiceQuery(invoiceId, {
     skip: !open || !invoiceId,
   });
-  const { company } = useCompanyRuntime();
+  const brand = useCompanyBrand();
   const [updateInvoice, { isLoading: saving }] = useUpdateInvoiceMutation();
   const [deleteInvoice, { isLoading: deleting }] = useDeleteInvoiceMutation();
   const { options: taxOptions } = useRelationalMasterOptions('tax', {}, { enabled: Boolean(open) });
@@ -206,21 +205,21 @@ export default function InvoiceDetailModal({
     }
   };
 
-  // Company Brand Data
-  const companyName = company?.legalName || company?.name || '3NI INFOTECH PRIVATE LIMITED';
-  const companyDivision = company?.divisionTag || company?.settings?.divisionTag || 'Overseas Education Advisory & Visa Consultancy Division';
-  const companyAddress = company?.fullAddress || [company?.addressLine1, company?.addressLine2, company?.city, company?.state, company?.postalCode].filter(Boolean).join(', ') || '401-404, Silicon Square, Yogi Chowk, Surat, Gujarat 395010';
-  const companyPhone = company?.phone || '+91 98250 11111';
-  const companyEmail = company?.email || 'accounts@3ni.io';
-  const companyGstin = company?.taxNumber || '24AAACC1234F1Z5';
-  const companyCin = company?.registrationNumber || 'U72900GJ2020PTC115000';
-  const companyState = company?.state || 'Gujarat';
-  const companyStateCode = company?.stateCode || '24';
-  const companyBankName = company?.bankName || 'HDFC Bank Current A/C';
-  const companyBankBranch = company?.bankBranch || 'Yogi Chowk';
-  const companyLogo = company?.logo ? resolvePublicAssetUrl(company.logo) : '/assets/images/brand/logo.jpg';
-  const companyStamp = company?.stampText || `[ ${(company?.name || '3NI INFOTECH').toUpperCase()} E-VERIFIED ]`;
-  const companySignatory = company?.signatoryTitle || 'Authorized Signatory / Accounts Dept.';
+  // Company Brand Data (100% live from global CompanyRuntime / /admin/master/company)
+  const companyName = brand.legalName || brand.name;
+  const companyDivision = brand.divisionTag || brand.portalSubtitle || '';
+  const companyAddress = brand.fullAddress || '';
+  const companyPhone = brand.phone || '';
+  const companyEmail = brand.email || '';
+  const companyGstin = brand.taxNumber || '';
+  const companyCin = brand.registrationNumber || '';
+  const companyState = brand.state || '';
+  const companyStateCode = brand.stateCode || '';
+  const companyBankName = brand.bankName || '';
+  const companyBankBranch = brand.bankBranch || '';
+  const companyLogo = brand.logoUrl;
+  const companyStamp = brand.stampText;
+  const companySignatory = brand.signatoryTitle;
 
   // Invoice calculations
   const invTotal = Number(invoice?.total ?? (invoice?.amount ? Number(invoice.amount) + Number(invoice.tax || 0) : 0));

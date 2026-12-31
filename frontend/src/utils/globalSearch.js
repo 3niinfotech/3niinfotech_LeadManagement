@@ -4,7 +4,7 @@ import {
 } from 'react-icons/fi';
 import { ROUTES } from '../config/routes';
 import { navPages } from '../config/navIcons.config';
-import { formatHistoryAge } from './searchHistory';
+import { formatHistoryAge, inferHistoryCategory } from './searchHistory';
 
 export function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -53,6 +53,40 @@ export function filterNavPages(query, access) {
   );
 }
 
+function mapHistoryItem(h, idPrefix, badgeText = 'Recent') {
+  const category = inferHistoryCategory(h);
+  const age = formatHistoryAge(h.timestamp);
+  const countText = h.searchCount > 1 ? ` · ${h.searchCount}×` : '';
+  const resultHint = typeof h.resultCount === 'number'
+    ? ` · ${h.resultCount} result${h.resultCount === 1 ? '' : 's'}`
+    : '';
+  const defaultSub = h.type === 'query'
+    ? `Search "${h.query}"${resultHint}`
+    : h.query;
+
+  const badgeByCategory = {
+    students: 'Student',
+    enquiries: 'Enquiry',
+    invoices: 'Invoice',
+    applications: 'App',
+    pages: 'Page',
+  };
+
+  return {
+    id: `${idPrefix}-${h.id}`,
+    type: 'history',
+    category,
+    icon: FiClock,
+    title: h.label || h.query,
+    subtitle: h.subtitle || defaultSub,
+    hint: `${age}${countText}`,
+    badge: h.type === 'result' ? (badgeByCategory[category] || badgeText) : badgeText,
+    badgeColor: h.type === 'result' ? 'primary' : 'secondary',
+    historyId: h.id,
+    action: h.action || { kind: 'search', query: h.query },
+  };
+}
+
 /** Build history + trending groups when search is empty */
 export function buildIdleGroups(history = [], trending = [], access) {
   const groups = [];
@@ -62,18 +96,7 @@ export function buildIdleGroups(history = [], trending = [], access) {
     groups.push({
       id: 'recent',
       label: 'Recent Searches',
-      items: recent.map((h) => ({
-        id: `history-${h.id}`,
-        type: 'history',
-        icon: FiClock,
-        title: h.label || h.query,
-        subtitle: h.subtitle || (h.type === 'query' ? `Searched "${h.query}"` : h.query),
-        hint: formatHistoryAge(h.timestamp),
-        badge: 'Recent',
-        badgeColor: 'secondary',
-        historyId: h.id,
-        action: h.action || { kind: 'search', query: h.query },
-      })),
+      items: recent.map((h) => mapHistoryItem(h, 'history', 'Recent')),
     });
   }
 
@@ -141,26 +164,16 @@ export function buildSuggestionGroups(query, history = [], apiSuggestions = null
     .filter((entry) => historyAllowed(entry, access))
     .filter((h) =>
       h.query.toLowerCase().includes(q.toLowerCase())
-      || h.label?.toLowerCase().includes(q.toLowerCase()),
+      || h.label?.toLowerCase().includes(q.toLowerCase())
+      || h.subtitle?.toLowerCase().includes(q.toLowerCase()),
     )
-    .slice(0, 5);
+    .slice(0, 4);
 
   if (historyMatches.length) {
     groups.push({
       id: 'suggest-history',
       label: 'From your history',
-      items: historyMatches.map((h) => ({
-        id: `sh-${h.id}`,
-        type: 'history',
-        icon: FiClock,
-        title: h.label || h.query,
-        subtitle: h.subtitle || h.query,
-        hint: formatHistoryAge(h.timestamp),
-        badge: 'History',
-        badgeColor: 'secondary',
-        historyId: h.id,
-        action: h.action || { kind: 'search', query: h.query },
-      })),
+      items: historyMatches.map((h) => mapHistoryItem(h, 'sh', 'History')),
     });
   }
 
@@ -249,9 +262,28 @@ export function buildSuggestionGroups(query, history = [], apiSuggestions = null
   return groups;
 }
 
-/** Build grouped search results from API + navigation */
-export function buildSearchGroups(query, apiResults, access) {
+/** Build grouped search results from API + navigation + matching history */
+export function buildSearchGroups(query, apiResults, access, history = []) {
   const groups = [];
+  const q = String(query || '').trim().toLowerCase();
+
+  const matchingHistory = history
+    .filter((entry) => historyAllowed(entry, access))
+    .filter((h) =>
+      h.query?.toLowerCase().includes(q)
+      || h.label?.toLowerCase().includes(q)
+      || h.subtitle?.toLowerCase().includes(q),
+    )
+    .slice(0, 3);
+
+  if (matchingHistory.length) {
+    groups.push({
+      id: 'suggest-history',
+      label: 'Matching History',
+      items: matchingHistory.map((h) => mapHistoryItem(h, 'mh', 'History')),
+    });
+  }
+
   const pages = filterNavPages(query, access);
 
   if (pages.length) {

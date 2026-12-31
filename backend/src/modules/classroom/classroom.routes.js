@@ -5,6 +5,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { authenticate, authorize } from '../../middleware/auth.middleware.js';
 import { PERMISSIONS } from '../../config/permissions.js';
+import { documentFileFilter, safeUploadFilename } from '../../utils/uploadGuard.util.js';
 import * as ctrl from './classroom.controller.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -15,11 +16,11 @@ const fileUpload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, uploadDir),
     filename: (_req, file, cb) => {
-      const safe = String(file.originalname || 'file').replace(/\s+/g, '-').replace(/[^\w.\-()]+/g, '');
-      cb(null, `${Date.now()}-${safe || 'file'}`);
+      cb(null, `${Date.now()}-${safeUploadFilename(file.originalname)}`);
     },
   }),
   limits: { fileSize: 30 * 1024 * 1024 },
+  fileFilter: documentFileFilter,
 });
 
 const router = Router();

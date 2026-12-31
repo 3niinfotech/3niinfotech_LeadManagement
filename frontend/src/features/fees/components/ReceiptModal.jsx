@@ -3,8 +3,7 @@ import Modal from '../../../components/ui/Modal';
 import Button from '../../../components/ui/Button';
 import { FiPrinter, FiDownload, FiCheck, FiShield } from 'react-icons/fi';
 import { formatMoney } from '../config/feesConstants';
-import { useCompanyRuntime } from '../../organization/CompanyRuntime';
-import { resolvePublicAssetUrl } from '../../../config/company-settings.config';
+import { useCompanyBrand } from '../../organization/CompanyRuntime';
 
 const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
 const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
@@ -52,7 +51,7 @@ function numberToWords(amount, currency = 'USD') {
 
 export default function ReceiptModal({ open, onClose, receipt }) {
   const printRef = useRef(null);
-  const { company } = useCompanyRuntime();
+  const brand = useCompanyBrand();
 
   if (!receipt) return null;
 
@@ -79,12 +78,12 @@ export default function ReceiptModal({ open, onClose, receipt }) {
   const currency = details.currency || invoice.currency || 'USD';
   const mode = (details.mode || payment.mode || 'BANK_TRANSFER').replace(/_/g, ' ');
   const refNo = details.referenceNo || payment.referenceNo || 'Direct Settlement';
-  const companyName = company?.legalName || company?.name || '3ni InfoTech';
-  const companyGstin = company?.taxNumber || '';
-  const companyCin = company?.registrationNumber || '';
-  const companyLogo = company?.logo ? resolvePublicAssetUrl(company.logo) : null;
-  const companyEmail = company?.email || 'admin@crm.com';
-  const companyPhone = company?.phone || branch.phone || '+91 98250 00000';
+  const companyName = brand.legalName || brand.name;
+  const companyGstin = brand.taxNumber;
+  const companyCin = brand.registrationNumber;
+  const companyLogo = brand.logoUrl;
+  const companyEmail = brand.email || '';
+  const companyPhone = brand.phone || branch.phone || '';
   const branchName = branch.name || 'Head Office — Ahmedabad';
   const branchCity = branch.city || 'Ahmedabad';
 

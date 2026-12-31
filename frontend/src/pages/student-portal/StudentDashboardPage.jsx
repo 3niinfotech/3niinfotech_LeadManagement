@@ -30,6 +30,7 @@ import {
 import { apiGet } from '../../api/apiClient';
 import { API } from '../../config/api';
 import { ROUTES } from '../../config/routes';
+import { useCompanyBrand } from '../../features/organization/CompanyRuntime';
 import { selectUser } from '../../redux/slices/authSlice';
 import toastService from '../../services/toast/toast.service';
 import Avatar from '../../components/ui/Avatar';
@@ -76,6 +77,8 @@ function humanizeStatus(value) {
 export default function StudentDashboardPage() {
   const navigate = useNavigate();
   const user = useSelector(selectUser);
+  const brand = useCompanyBrand();
+  const supportEmail = brand?.email || 'support@crm.local';
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -220,7 +223,7 @@ export default function StudentDashboardPage() {
   const targetCountry = cleanCountryName(rawCountry);
   const targetCourse = student.course || student.targetCourse || 'Study Visa';
   const intake = student.intake || 'Upcoming';
-  const counselor = student.counselor || data?.assignedCounselor || { name: 'Admissions Counsellor', email: 'helpdesk@3niinfotech.com' };
+  const counselor = student.counselor || data?.assignedCounselor || { name: 'Admissions Counsellor', email: supportEmail };
 
   const studentPhoto = useMemo(() => {
     return resolveStudentPhotoUrl(student) || getDocumentUrl(student.photoUrl || student.avatar || user?.avatar) || '';
@@ -1048,7 +1051,7 @@ export default function StudentDashboardPage() {
                   />
                   <div>
                     <h4 className="text-xs font-bold text-text">{counselor.name || 'Admissions Counsellor'}</h4>
-                    <p className="text-xs text-text-muted">{counselor.email || 'helpdesk@3niinfotech.com'}</p>
+                    <p className="text-xs text-text-muted">{counselor.email || supportEmail}</p>
                   </div>
                 </div>
 

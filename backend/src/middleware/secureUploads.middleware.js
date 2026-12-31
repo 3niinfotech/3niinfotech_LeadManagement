@@ -44,7 +44,7 @@ async function assertUploadAccess(user, relativePath) {
     return;
   }
 
-  if (user.role?.slug === 'student' || user.role?.slug === 'STUDENT' || user.role?.slug?.includes('student')) {
+  if (user.portal === 'STUDENT' || user.role?.slug === 'student' || user.role?.slug === 'STUDENT' || user.role?.slug?.includes('student')) {
     const student = await prisma.student.findFirst({
       where: { OR: [{ userId: user.id }, { email: user.email }], deletedAt: null },
       select: { id: true },
@@ -59,6 +59,15 @@ async function assertUploadAccess(user, relativePath) {
         },
       });
       if (isStudentDoc) return;
+
+      const isStudentProof = await prisma.paymentProof.findFirst({
+        where: {
+          studentId: student.id,
+          OR: [{ proofDocumentUrl: { endsWith: fileName } }, { proofDocumentUrl: { contains: rel } }],
+        },
+        select: { id: true },
+      });
+      if (isStudentProof) return;
 
       const enquiry = await prisma.enquiry.findFirst({
         where: { studentId: student.id, deletedAt: null },
@@ -118,13 +127,50 @@ async function assertUploadAccess(user, relativePath) {
     return;
   }
 
-  // Allow student photo documents and generic student uploads
-  if (rel.startsWith('students/')) {
+  // Enforce tenant check for linked documents/proofs; allow tenant admin-portal staff for direct classroom/receipt assets
+  if (
+    rel.startsWith('students/') ||
+    rel.startsWith('payment-proofs/') ||
+    rel.startsWith('receipts/')
+  ) {
+    if (user.portal === 'AGENT' || user.role?.slug?.includes('partner') || user.role?.slug?.includes('agent')) {
+      throw new AppError('Forbidden: file access denied', 403);
+    }
+    const fileName = path.basename(rel);
+    if (rel.startsWith('payment-proofs/') || rel.startsWith('students/')) {
+      const proof = await prisma.paymentProof.findFirst({
+        where: { OR: [{ proofDocumentUrl: { endsWith: fileName } }, { proofDocumentUrl: { contains: rel } }] },
+        select: { student: { select: { branch: { select: { companyId: true } } } } },
+      });
+      if (proof?.student?.branch?.companyId && proof.student.branch.companyId !== companyId) {
+        throw new AppError('Forbidden: payment proof belongs to another company', 403);
+      }
+      const doc = await prisma.document.findFirst({
+        where: { ...softDeleteWhere, OR: [{ filePath: rel }, { filePath: { endsWith: fileName } }] },
+        select: { student: { select: { branch: { select: { companyId: true } } } } },
+      });
+      if (doc?.student?.branch?.companyId && doc.student.branch.companyId !== companyId) {
+        throw new AppError('Forbidden: document belongs to another company', 403);
+      }
+    }
     return;
   }
 
   // Default deny for other paths
   throw new AppError('Forbidden: file access denied', 403);
+}
+
+function applySafeFileHeaders(res, filePath, isPrivate = false) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (isPrivate) {
+    res.setHeader('Cache-Control', 'private, no-store');
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  // Never execute active content (SVG, HTML, XML) inline under our origin
+  if (ext === '.svg' || ext === '.html' || ext === '.htm' || ext === '.xml') {
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Content-Disposition', `attachment; filename="${path.basename(filePath)}"`);
+  }
 }
 
 export function mountSecureUploads(app) {
@@ -145,6 +191,7 @@ export function mountSecureUploads(app) {
         if (!fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) {
           return next(new AppError('Not found', 404));
         }
+        applySafeFileHeaders(res, absolute, false);
         return res.sendFile(absolute);
       }
 
@@ -157,6 +204,7 @@ export function mountSecureUploads(app) {
           if (!fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) {
             return next(new AppError('Not found', 404));
           }
+          applySafeFileHeaders(res, absolute, true);
           return res.sendFile(absolute);
         } catch (err) {
           return next(err);

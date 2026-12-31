@@ -4,17 +4,97 @@ import { selectUser, logoutUser } from '../../redux/slices/authSlice';
 import { organizationApi } from '../master/services/organizationApi.service';
 import { parseCompanySettings, resolvePublicAssetUrl } from '../../config/company-settings.config';
 
+const BRAND_CACHE_KEY = 'crm_company_brand_cache';
+const DEFAULT_LOGO_FALLBACK = '/assets/images/brand/logo.jpg';
+
+function readCachedCompany() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(BRAND_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedCompany(data) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (data) localStorage.setItem(BRAND_CACHE_KEY, JSON.stringify(data));
+    else localStorage.removeItem(BRAND_CACHE_KEY);
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+export function buildCompanyBrand(company, settings) {
+  const parsed = settings || parseCompanySettings(company?.settings || company?.rawSettings);
+  const name = (company?.name || '').trim() || 'CRM';
+  const legalName = (company?.legalName || '').trim() || name;
+  const portalTitle = (parsed?.portalTitle || '').trim() || name;
+  const divisionTag = (parsed?.portalSubtitle || company?.divisionTag || '').trim();
+  const fullAddress = (company?.fullAddress || '').trim() || [
+    company?.addressLine1,
+    company?.addressLine2,
+    company?.city,
+    company?.state,
+    company?.postalCode,
+  ].filter(Boolean).join(', ');
+  const logoRaw = company?.logo || '';
+  const faviconRaw = parsed?.favicon || company?.favicon || '';
+  const initials = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase() || 'CRM';
+
+  return {
+    id: company?.id || '',
+    name,
+    legalName,
+    code: company?.code || '',
+    portalTitle,
+    portalSubtitle: divisionTag,
+    divisionTag,
+    email: (company?.email || '').trim(),
+    phone: (company?.phone || '').trim(),
+    website: (company?.website || '').trim(),
+    fullAddress,
+    addressLine1: company?.addressLine1 || '',
+    addressLine2: company?.addressLine2 || '',
+    city: company?.city || '',
+    state: company?.state || '',
+    postalCode: company?.postalCode || '',
+    stateCode: company?.stateCode || '',
+    taxNumber: company?.taxNumber || '',
+    registrationNumber: company?.registrationNumber || '',
+    logo: logoRaw,
+    logoUrl: logoRaw ? resolvePublicAssetUrl(logoRaw) : DEFAULT_LOGO_FALLBACK,
+    faviconUrl: faviconRaw ? resolvePublicAssetUrl(faviconRaw) : '',
+    stampText: company?.stampText || `[ ${name.toUpperCase()} E-VERIFIED ]`,
+    signatoryTitle: company?.signatoryTitle || 'Authorized Signatory',
+    bankName: company?.bankName || '',
+    bankBranch: company?.bankBranch || '',
+    bankAccountNo: company?.bankAccountNo || '',
+    bankIfsc: company?.bankIfsc || '',
+    branches: Array.isArray(company?.branches) ? company.branches : [],
+    initials,
+    settings: parsed,
+  };
+}
+
 const CompanyRuntimeContext = createContext({
   company: null,
   settings: parseCompanySettings(null),
+  brand: buildCompanyBrand(null, parseCompanySettings(null)),
   loading: false,
   applyCompany: () => {},
 });
 
 function applyFavicon(href) {
-  if (typeof document === 'undefined') return;
+  if (typeof document === 'undefined' || !href) return;
   let link = document.querySelector("link[rel='icon']");
-  if (!href) return;
   if (!link) {
     link = document.createElement('link');
     link.rel = 'icon';
@@ -30,15 +110,21 @@ function applyBranding(settings, company) {
   if (settings.secondaryColour) root.style.setProperty('--color-primary-700', settings.secondaryColour);
   if (settings.headerColour) root.style.setProperty('--navbar-bg', settings.headerColour);
   if (settings.fontColour) root.style.setProperty('--color-text', settings.fontColour);
-  if (settings.favicon) applyFavicon(resolvePublicAssetUrl(settings.favicon));
+  const fav = settings.favicon || company?.favicon;
+  if (fav) applyFavicon(resolvePublicAssetUrl(fav));
 }
 
 export function CompanyRuntimeProvider({ children }) {
   const user = useSelector(selectUser);
   const dispatch = useDispatch();
-  const [company, setCompany] = useState(null);
+  const [company, setCompany] = useState(() => readCachedCompany());
   const [loading, setLoading] = useState(false);
   const idleRef = useRef(null);
+
+  const setAndCacheCompany = useCallback((data) => {
+    setCompany(data || null);
+    if (data) writeCachedCompany(data);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,30 +133,36 @@ export function CompanyRuntimeProvider({ children }) {
     if (user?.id) {
       organizationApi.getCompany()
         .then((data) => {
-          if (!cancelled && data) setCompany(data);
+          if (!cancelled && data) setAndCacheCompany(data);
         })
         .catch(() => {
-          // Fallback to public firm endpoint if user does not have settings permissions
           organizationApi.getPublicCompany?.()
-            .then((pubData) => { if (!cancelled) setCompany(pubData); })
-            .catch(() => { if (!cancelled) setCompany(null); });
+            .then((pubData) => { if (!cancelled && pubData) setAndCacheCompany(pubData); })
+            .catch(() => {});
         })
         .finally(() => { if (!cancelled) setLoading(false); });
     } else {
-      // Unauthenticated visitor / public website / landing page
       fetch((import.meta.env.VITE_API_URL || '/api') + '/organization/public')
         .then((r) => r.json())
         .then((res) => {
-          if (!cancelled && res?.data) setCompany(res.data);
+          if (!cancelled && res?.data) setAndCacheCompany(res.data);
         })
-        .catch(() => { if (!cancelled) setCompany(null); })
+        .catch(() => {})
         .finally(() => { if (!cancelled) setLoading(false); });
     }
 
     return () => { cancelled = true; };
-  }, [user?.id, user?.companyId]);
+  }, [user?.id, user?.companyId, setAndCacheCompany]);
 
-  const settings = useMemo(() => parseCompanySettings(company?.settings), [company]);
+  const settings = useMemo(
+    () => parseCompanySettings(company?.settings || company?.rawSettings),
+    [company],
+  );
+
+  const brand = useMemo(
+    () => buildCompanyBrand(company, settings),
+    [company, settings],
+  );
 
   useEffect(() => {
     applyBranding(settings, company);
@@ -94,12 +186,12 @@ export function CompanyRuntimeProvider({ children }) {
   }, [settings.autoLogoutMinutes, user, dispatch]);
 
   const applyCompany = useCallback((data) => {
-    setCompany(data || null);
-  }, []);
+    setAndCacheCompany(data || null);
+  }, [setAndCacheCompany]);
 
   const value = useMemo(
-    () => ({ company, settings, loading, applyCompany }),
-    [company, settings, loading, applyCompany],
+    () => ({ company, settings, brand, loading, applyCompany }),
+    [company, settings, brand, loading, applyCompany],
   );
 
   return (
@@ -111,6 +203,11 @@ export function CompanyRuntimeProvider({ children }) {
 
 export function useCompanyRuntime() {
   return useContext(CompanyRuntimeContext);
+}
+
+export function useCompanyBrand() {
+  const { brand } = useContext(CompanyRuntimeContext);
+  return brand;
 }
 
 export default CompanyRuntimeProvider;

@@ -344,8 +344,8 @@ export const invoiceService = {
       take: 8,
       orderBy: { paidAt: 'desc' },
       include: {
-        invoice: { select: { invoiceNo: true } },
-        student: { select: { firstName: true, lastName: true, studentCode: true } },
+        invoice: { select: { id: true, invoiceNo: true } },
+        student: { select: { id: true, firstName: true, lastName: true, studentCode: true } },
         receipts: { select: { receiptNo: true } },
       },
     });

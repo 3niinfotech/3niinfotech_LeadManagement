@@ -38,6 +38,11 @@
     color: var(--text-primary);
   }
 
+  body.landing-responsive-body {
+    min-width: 0 !important;
+    overflow-x: clip;
+  }
+
   @media print {
     body {
       min-width: 0 !important;
@@ -1602,4 +1607,137 @@ svg g:active {
   box-shadow: none !important;
   -webkit-tap-highlight-color: transparent !important;
 }
+
+/* ── Public Consultancy Header & Flat Button System (Zero shadow, zero scale) ── */
+.lp-nav-link {
+  position: relative;
+  color: var(--text-secondary);
+  transition: color 160ms ease;
+}
+
+.lp-nav-link::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background-color: var(--lp-accent, #2563eb);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.lp-nav-link:hover,
+.lp-nav-link--active {
+  color: var(--lp-accent, #2563eb);
+}
+
+.lp-nav-link--active::after {
+  opacity: 1;
+}
+
+.lp-btn-primary {
+  background-color: var(--lp-accent, #2563eb);
+  color: #ffffff !important;
+  border: 1px solid var(--lp-accent, #2563eb);
+  box-shadow: none !important;
+  transform: none !important;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.lp-btn-primary:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--lp-accent, #2563eb) 82%, #000000);
+  border-color: color-mix(in srgb, var(--lp-accent, #2563eb) 82%, #000000);
+  color: #ffffff !important;
+}
+
+.lp-btn-outline {
+  background-color: #f8fafc;
+  color: #0f172a;
+  border: 1px solid #d1d9e6;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.dark .lp-btn-outline {
+  background-color: #111827;
+  color: #f1f5f9;
+  border-color: #334155;
+}
+
+.lp-btn-outline:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--lp-accent, #2563eb) 10%, #ffffff);
+  border-color: var(--lp-accent, #2563eb);
+  color: var(--lp-accent, #2563eb);
+}
+
+.dark .lp-btn-outline:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--lp-accent, #2563eb) 18%, #0f172a);
+  border-color: var(--lp-accent, #2563eb);
+  color: #ffffff;
+}
+
+.lp-btn-ghost {
+  background-color: #f8fafc;
+  color: #1e293b;
+  border: 1px solid #d1d9e6;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.dark .lp-btn-ghost {
+  background-color: #111827;
+  color: #e2e8f0;
+  border-color: #334155;
+}
+
+.lp-btn-ghost:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--lp-accent, #2563eb) 10%, #ffffff);
+  border-color: var(--lp-accent, #2563eb);
+  color: var(--lp-accent, #2563eb);
+}
+
+.dark .lp-btn-ghost:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--lp-accent, #2563eb) 18%, #0f172a);
+  border-color: var(--lp-accent, #2563eb);
+  color: #ffffff;
+}
+
+.lp-btn-soft {
+  background-color: #f8fafc;
+  color: var(--lp-accent, #2563eb);
+  border: 1px solid #e2e8f0;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.dark .lp-btn-soft {
+  background-color: #0f172a;
+  border-color: #1e293b;
+}
+
+.lp-btn-soft:hover:not(:disabled) {
+  background-color: var(--lp-accent, #2563eb);
+  border-color: var(--lp-accent, #2563eb);
+  color: #ffffff !important;
+}
+
+.lp-btn-inverted {
+  background-color: #ffffff;
+  color: #0f172a !important;
+  border: 1px solid #ffffff;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.lp-btn-inverted:hover:not(:disabled) {
+  background-color: #e2e8f0;
+  border-color: #e2e8f0;
+  color: #0f172a !important;
+}
+
 

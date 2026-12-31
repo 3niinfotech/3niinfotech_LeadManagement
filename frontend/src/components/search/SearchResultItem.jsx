@@ -91,7 +91,10 @@ export default function SearchResultItem({
           type="button"
           onClick={(e) => { e.stopPropagation(); onRemove(); }}
           title="Remove from history"
-          className="self-center mr-1 p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger-soft opacity-0 group-hover:opacity-100 transition-all shrink-0 cursor-pointer"
+          aria-label="Remove from history"
+          className={`self-center mr-1 p-1.5 rounded-lg text-slate-400 hover:text-danger-500 hover:bg-danger-500/10 transition-all shrink-0 cursor-pointer focus:opacity-100 ${
+            active ? 'opacity-80' : 'opacity-0 group-hover:opacity-100'
+          }`}
         >
           <FiX className={iconSize.sm} />
         </button>

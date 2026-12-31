@@ -17,6 +17,13 @@ export const errorHandler = (err, req, res, _next) => {
     return res.status(401).json({ success: false, message: 'Token expired' });
   }
 
+  if (err.name === 'MulterError') {
+    return res.status(400).json({
+      success: false,
+      message: err.code === 'LIMIT_FILE_SIZE' ? 'Uploaded file exceeds size limit' : (err.message || 'File upload error'),
+    });
+  }
+
   if (err instanceof AppError) {
     return res.status(err.statusCode).json({
       success: false,
@@ -32,6 +39,6 @@ export const errorHandler = (err, req, res, _next) => {
   res.status(500).json({ success: false, message: 'Internal server error' });
 };
 
-export const notFoundHandler = (req, res) => {
-  res.status(404).json({ success: false, message: `Route ${req.originalUrl} not found` });
+export const notFoundHandler = (_req, res) => {
+  res.status(404).json({ success: false, message: 'Resource route not found' });
 };

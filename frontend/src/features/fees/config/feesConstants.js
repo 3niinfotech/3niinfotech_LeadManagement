@@ -1,3 +1,5 @@
+import { resolvePublicAssetUrl } from '../../../config/company-settings.config';
+
 export const INVOICE_STATUS_OPTIONS = [
   { value: 'DRAFT', label: 'Draft', tone: 'secondary' },
   { value: 'SENT', label: 'Sent', tone: 'info' },
@@ -20,6 +22,47 @@ export function formatMoney(value, currency) {
   if (Number.isNaN(n)) return '—';
   const formatted = n.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   return currency ? `${currency} ${formatted}` : formatted;
+}
+
+export function formatPaymentMode(mode) {
+  if (!mode) return '—';
+  const upper = String(mode).toUpperCase();
+  if (upper === 'UPI') return 'UPI';
+  if (upper === 'ORIGINAL_PAYMENT') return 'Original Gateway';
+  return upper
+    .replace(/_/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function formatFeeDate(value) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+export function formatFeeTime(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+}
+
+export function isPlaceholderProofUrl(url) {
+  if (!url || typeof url !== 'string') return true;
+  const trimmed = url.trim().toLowerCase();
+  return (
+    trimmed.includes('example.com') ||
+    trimmed.includes('example.org') ||
+    trimmed.includes('placeholder')
+  );
+}
+
+export function resolveProofDocumentUrl(url) {
+  if (!url) return '';
+  if (/^(https?:|data:|blob:)/i.test(url)) return url;
+  return resolvePublicAssetUrl(url);
 }
 
 /** Tax amount from master % — amount × (taxPercentage / 100) */

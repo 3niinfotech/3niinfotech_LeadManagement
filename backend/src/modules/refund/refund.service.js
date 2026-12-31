@@ -2,6 +2,18 @@ import prisma from '../../config/database.js';
 import { AppError } from '../../utils/response.util.js';
 import { auditLog } from '../../middleware/audit.middleware.js';
 import { notifyFinancialEvent } from '../notification/notification.dispatcher.js';
+import { assertStudentInTenant, isPlatformGlobalUser, requireTenantCompany } from '../../utils/tenant.util.js';
+
+function refundTenantWhere(user) {
+  if (!user || isPlatformGlobalUser(user)) return {};
+  const companyId = requireTenantCompany(user);
+  return {
+    OR: [
+      { branch: { companyId, deletedAt: null } },
+      { student: { branch: { companyId, deletedAt: null } } },
+    ],
+  };
+}
 
 export const refundService = {
   requestRefund: async (data, userId, req) => {
@@ -15,6 +27,7 @@ export const refundService = {
 
     const student = await prisma.student.findUnique({ where: { id: studentId } });
     if (!student) throw new AppError('Student not found', 404);
+    if (req?.user) await assertStudentInTenant(student.id, req.user);
 
     if (invoiceId) {
       const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
@@ -74,9 +87,9 @@ export const refundService = {
     return refund;
   },
 
-  getAll: async (query) => {
+  getAll: async (query, user = null) => {
     const { status, studentId, branchId } = query || {};
-    const where = {};
+    const where = { ...refundTenantWhere(user) };
     if (status && status !== 'ALL') where.status = status;
     if (studentId) where.studentId = studentId;
     if (branchId) where.branchId = branchId;
@@ -94,9 +107,9 @@ export const refundService = {
     });
   },
 
-  getById: async (id) => {
-    const refund = await prisma.refund.findUnique({
-      where: { id },
+  getById: async (id, user = null) => {
+    const refund = await prisma.refund.findFirst({
+      where: { id, ...refundTenantWhere(user) },
       include: {
         student: { select: { id: true, firstName: true, lastName: true, studentCode: true, email: true, phone: true } },
         invoice: { select: { id: true, invoiceNo: true, total: true, amountPaid: true, currency: true } },
@@ -110,7 +123,7 @@ export const refundService = {
   },
 
   approveRefund: async (id, userId, req) => {
-    const refund = await prisma.refund.findUnique({ where: { id } });
+    const refund = await prisma.refund.findFirst({ where: { id, ...refundTenantWhere(req?.user) } });
     if (!refund) throw new AppError('Refund not found', 404);
     if (refund.status !== 'PENDING') throw new AppError(`Cannot approve refund with status ${refund.status}`, 400);
 
@@ -152,7 +165,7 @@ export const refundService = {
   },
 
   rejectRefund: async (id, { rejectionReason }, userId, req) => {
-    const refund = await prisma.refund.findUnique({ where: { id } });
+    const refund = await prisma.refund.findFirst({ where: { id, ...refundTenantWhere(req?.user) } });
     if (!refund) throw new AppError('Refund not found', 404);
     if (refund.status !== 'PENDING') throw new AppError(`Cannot reject refund with status ${refund.status}`, 400);
 
@@ -196,8 +209,8 @@ export const refundService = {
   },
 
   disburseRefund: async (id, { refundTxRef, refundMethod }, userId, req) => {
-    const refund = await prisma.refund.findUnique({
-      where: { id },
+    const refund = await prisma.refund.findFirst({
+      where: { id, ...refundTenantWhere(req?.user) },
       include: { invoice: true, student: true },
     });
     if (!refund) throw new AppError('Refund not found', 404);

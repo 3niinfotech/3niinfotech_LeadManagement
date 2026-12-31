@@ -21,6 +21,16 @@ export const authenticate = async (req, res, next) => {
     });
 
     if (!user) throw new AppError('User not found or inactive', 401);
+    if (user.companyId && (!user.company || user.company.deletedAt)) {
+      throw new AppError('Organization is inactive', 401);
+    }
+    if (user.passwordChangedAt && decoded.iat) {
+      const changedMs = new Date(user.passwordChangedAt).getTime();
+      const issuedMs = Number(decoded.iat) * 1000;
+      if (issuedMs + 2000 < changedMs) {
+        throw new AppError('Session expired after password change. Please sign in again.', 401);
+      }
+    }
 
     const access = await resolveUserAccess(user.id);
     const legacyPerms = Array.isArray(user.role?.permissions) ? user.role.permissions : [];

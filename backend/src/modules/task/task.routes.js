@@ -1,10 +1,13 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth.middleware.js';
+import { requirePortal } from '../../middleware/portal.middleware.js';
+import { PORTALS } from '../../config/portal.config.js';
 import * as taskController from './task.controller.js';
 
 const router = Router();
 
 router.use(authenticate);
+router.use(requirePortal(PORTALS.ADMIN));
 
 router.post('/', taskController.createTask);
 router.get('/', taskController.getTasks);

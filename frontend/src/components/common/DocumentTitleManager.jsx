@@ -1,8 +1,6 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useCompanyRuntime } from '../../features/organization/CompanyRuntime';
-
-const DEFAULT_BRAND = '3ni InfoTech';
+import { useCompanyBrand } from '../../features/organization/CompanyRuntime';
 
 // Comprehensive Route-to-PageName Dictionary
 const ROUTE_PAGE_NAMES = {
@@ -95,7 +93,7 @@ const SETTINGS_TAB_NAMES = {
 /**
  * Resolves dynamic title based on location pathname, search parameters, and active brand name
  */
-function resolveTitle(pathname, search, brand) {
+function resolveTitle(pathname, search, brandName, tagline) {
   const params = new URLSearchParams(search);
 
   // Settings Tabs
@@ -103,64 +101,66 @@ function resolveTitle(pathname, search, brand) {
     const tab = params.get('tab') || 'email-templates';
     if (tab === 'email-templates') {
       if (params.get('compose') === 'true') {
-        return `Compose & Send Email | ${brand}`;
+        return `Compose & Send Email | ${brandName}`;
       }
-      return `Email & Lifecycle Hub | ${brand}`;
+      return `Email & Lifecycle Hub | ${brandName}`;
     }
     if (SETTINGS_TAB_NAMES[tab]) {
-      return `${SETTINGS_TAB_NAMES[tab]} | ${brand}`;
+      return `${SETTINGS_TAB_NAMES[tab]} | ${brandName}`;
     }
-    return `Settings & Configuration | ${brand}`;
+    return `Settings & Configuration | ${brandName}`;
   }
 
   // Exact route match
   if (ROUTE_PAGE_NAMES[pathname]) {
-    if (pathname === '/') return `${brand} — Overseas Education Advisory & Visa CRM`;
-    return `${ROUTE_PAGE_NAMES[pathname]} | ${brand}`;
+    if (pathname === '/') {
+      return tagline ? `${brandName} — ${tagline}` : brandName;
+    }
+    return `${ROUTE_PAGE_NAMES[pathname]} | ${brandName}`;
   }
 
   // Dynamic Pattern Matching
   if (pathname.startsWith('/admin/students/')) {
-    return `Student Profile | ${brand}`;
+    return `Student Profile | ${brandName}`;
   }
   if (pathname.startsWith('/admin/enquiries/')) {
-    return `Enquiry Details | ${brand}`;
+    return `Enquiry Details | ${brandName}`;
   }
   if (pathname.startsWith('/admin/batches/')) {
-    return `Batch Management | ${brand}`;
+    return `Batch Management | ${brandName}`;
   }
   if (pathname.startsWith('/admin/master/')) {
     const slug = pathname.replace('/admin/master/', '').replace(/-/g, ' ');
     const formatted = slug ? slug.charAt(0).toUpperCase() + slug.slice(1) : 'Data';
-    return `Master Data: ${formatted} | ${brand}`;
+    return `Master Data: ${formatted} | ${brandName}`;
   }
   if (pathname.startsWith('/apply/')) {
-    return `Apply for Position | ${brand}`;
+    return `Apply for Position | ${brandName}`;
   }
 
   // Fallbacks
   if (pathname.startsWith('/admin')) {
-    return `Admin Workspace | ${brand}`;
+    return `Admin Workspace | ${brandName}`;
   }
   if (pathname.startsWith('/student')) {
-    return `Student Portal | ${brand}`;
+    return `Student Portal | ${brandName}`;
   }
   if (pathname.startsWith('/agent')) {
-    return `Agent Portal | ${brand}`;
+    return `Agent Portal | ${brandName}`;
   }
 
-  return brand;
+  return brandName;
 }
 
 export default function DocumentTitleManager() {
   const location = useLocation();
-  const runtime = useCompanyRuntime();
-  const brand = runtime?.settings?.portalTitle || runtime?.company?.name || DEFAULT_BRAND;
+  const brand = useCompanyBrand();
+  const activeBrandName = brand?.portalTitle || brand?.name || 'CRM';
+  const activeTagline = brand?.portalSubtitle || brand?.divisionTag || '';
 
   useEffect(() => {
-    const title = resolveTitle(location.pathname, location.search, brand);
-    document.title = title;
-  }, [location.pathname, location.search, brand]);
+    document.title = resolveTitle(location.pathname, location.search, activeBrandName, activeTagline);
+  }, [location.pathname, location.search, activeBrandName, activeTagline]);
 
   return null;
 }

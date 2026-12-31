@@ -109,6 +109,8 @@ export const API = {
 
   GLOBAL_SEARCH: '/search',
   SEARCH_SUGGESTIONS: '/search/suggestions',
+  SEARCH_HISTORY: '/search/history',
+  SEARCH_HISTORY_ITEM: (id) => `/search/history/${id}`,
   HEALTH: '/health',
 
   RBAC_ROLES: '/rbac',

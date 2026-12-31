@@ -18,11 +18,15 @@ const isTest = config.env === 'test';
  */
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
 
   app.use(helmet({
     crossOriginResourcePolicy: {
       policy: config.env === 'development' ? 'cross-origin' : 'same-origin',
     },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    frameguard: { action: 'sameorigin' },
   }));
 
   app.use(cors({
@@ -43,8 +47,8 @@ export function createApp() {
     app.use(morgan(config.env === 'development' ? 'dev' : 'combined'));
   }
 
-  app.use(express.json({ limit: '10mb' }));
-  app.use(express.urlencoded({ extended: true }));
+  app.use(express.json({ limit: '5mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '5mb' }));
   app.use(cookieParser());
   mountSecureUploads(app);
 

@@ -5,9 +5,9 @@ import { LANDING_BRAND } from './landing.config';
 export { PORTALS };
 
 export const AUTH_BRAND = {
-  productName: LANDING_BRAND.productName || 'VisaERP',
-  companyName: LANDING_BRAND.name || '3ni Infotech',
-  tagline: 'Education ERP · Student Lifecycle · Visa Processing',
+  productName: LANDING_BRAND.productName || 'CRM',
+  companyName: LANDING_BRAND.name || 'CRM',
+  tagline: 'Student Lifecycle · Lead & Operations CRM',
 };
 
 export const AUTH_PORTAL_THEME = {

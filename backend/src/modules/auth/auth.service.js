@@ -230,9 +230,18 @@ export const authService = {
 
   refresh: async (token, req) => {
     const stored = await authRepository.findRefreshToken(token);
-    if (!stored) throw new AppError('Invalid refresh token', 401);
+    if (!stored || !stored.user || stored.user.deletedAt || stored.user.status !== 'ACTIVE') {
+      throw new AppError('Invalid or inactive refresh session', 401);
+    }
 
     const user = stored.user;
+    if (user.passwordChangedAt && stored.createdAt) {
+      if (new Date(stored.createdAt).getTime() + 2000 < new Date(user.passwordChangedAt).getTime()) {
+        await authRepository.revokeRefreshToken(token);
+        throw new AppError('Session invalidated after password change', 401);
+      }
+    }
+
     const portal = resolvePortalFromRole(user.role.slug);
     const payload = { userId: user.id, email: user.email, role: user.role.slug, portal };
     const accessToken = generateAccessToken(payload);
@@ -419,6 +428,12 @@ export const authService = {
    * and revokes all sessions. Non-prod defaults new password to 123 for QA testing.
    */
   forgotPassword: async (data, req) => {
+    if (isProduction()) {
+      throw new AppError(
+        'Direct unverified password reset is disabled in production. Contact your institute administrator for a verified reset.',
+        403,
+      );
+    }
     const portal = data.portal || PORTALS.STUDENT;
     if (portal !== PORTALS.STUDENT) {
       throw new AppError('Forgot password is available on the student portal only', 400);
@@ -426,16 +441,9 @@ export const authService = {
 
     const email = String(data.email || '').trim().toLowerCase();
     const defaultPwd = getStudentDefaultPassword();
-    let plain = data.newPassword != null && String(data.newPassword).length
+    const plain = data.newPassword != null && String(data.newPassword).length
       ? String(data.newPassword)
       : defaultPwd;
-
-    if (isProduction()) {
-      if (!data.newPassword || String(data.newPassword).length < 8) {
-        throw new AppError('Choose a new password of at least 8 characters', 400);
-      }
-      plain = String(data.newPassword);
-    }
 
     let user = await authRepository.findByEmail(email);
     if (!user || user.role?.slug !== 'student_portal') {

@@ -7,6 +7,15 @@ import emailService, {
 import * as templates from '../../services/email/emailTemplates.js';
 import prisma from '../../config/database.js';
 import { getCachedCompanyBrand } from '../../utils/companyBrand.util.js';
+import { requireTenantCompany, isPlatformGlobalUser } from '../../utils/tenant.util.js';
+
+function sanitizeCtaUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  throw new AppError('Action link URL must start with http:// or https://', 400);
+}
 
 export const SYSTEM_TEMPLATES = [
   {
@@ -175,7 +184,11 @@ export const getStatus = asyncHandler(async (_req, res) => {
 
 export const updateSettings = asyncHandler(async (req, res) => {
   const { overrideEmail, enabled } = req.body;
-  setOverrideEmailConfig({ email: overrideEmail, enabled });
+  try {
+    setOverrideEmailConfig({ email: overrideEmail, enabled });
+  } catch (err) {
+    throw new AppError(err.message, 400);
+  }
   const status = getSmtpStatus();
   sendSuccess(res, status, 'Email routing settings updated');
 });
@@ -392,10 +405,21 @@ export const getTemplatePreview = asyncHandler(async (req, res) => {
 /**
  * Get recipient directory for Targeted & Broadcast email sending
  */
-export const getRecipients = asyncHandler(async (_req, res) => {
+export const getRecipients = asyncHandler(async (req, res) => {
+  const companyId = requireTenantCompany(req.user);
+  const studentWhere = {
+    deletedAt: null,
+    ...(companyId ? { branch: { companyId, deletedAt: null } } : {}),
+  };
+  const userWhere = {
+    deletedAt: null,
+    status: 'ACTIVE',
+    ...(companyId ? { companyId } : {}),
+  };
+
   const [students, roles, staff] = await Promise.all([
     prisma.student.findMany({
-      where: { deletedAt: null },
+      where: studentWhere,
       select: {
         id: true,
         studentCode: true,
@@ -413,14 +437,14 @@ export const getRecipients = asyncHandler(async (_req, res) => {
         name: true,
         slug: true,
         users: {
-          where: { deletedAt: null, status: 'ACTIVE' },
+          where: userWhere,
           select: { id: true },
         },
       },
       orderBy: { name: 'asc' },
     }),
     prisma.user.findMany({
-      where: { deletedAt: null, status: 'ACTIVE' },
+      where: userWhere,
       select: {
         id: true,
         firstName: true,
@@ -480,6 +504,7 @@ export const getRecipients = asyncHandler(async (_req, res) => {
  */
 export const previewCustomEmail = asyncHandler(async (req, res) => {
   const { subject = 'Notice from 3ni InfoTech', message = '', ctaText = null, ctaUrl = null, recipientName = 'Recipient' } = req.body;
+  const safeCtaUrl = sanitizeCtaUrl(ctaUrl);
 
   const brand = getCachedCompanyBrand();
   const paragraphs = String(message || '')
@@ -499,7 +524,7 @@ export const previewCustomEmail = asyncHandler(async (req, res) => {
     preheader: message ? message.slice(0, 100) : 'Notice from 3ni InfoTech',
     bodyHtml,
     ctaText: ctaText ? ctaText.trim() : null,
-    ctaUrl: ctaUrl ? ctaUrl.trim() : null,
+    ctaUrl: safeCtaUrl,
     company: brand,
     forPreview: true,
   });
@@ -513,6 +538,7 @@ export const previewCustomEmail = asyncHandler(async (req, res) => {
  * Sends to: Single Student, All Students, Staff by Role, Single Staff, or Custom Direct Email
  */
 export const dispatchCustomEmail = asyncHandler(async (req, res) => {
+  const companyId = requireTenantCompany(req.user);
   const {
     audienceType, // 'SINGLE_STUDENT' | 'ALL_STUDENTS' | 'ROLE_STAFF' | 'SINGLE_STAFF' | 'CUSTOM_EMAIL'
     studentId,
@@ -531,14 +557,19 @@ export const dispatchCustomEmail = asyncHandler(async (req, res) => {
   if (!message || !message.trim()) {
     throw new AppError('Email message content is required', 400);
   }
+  const safeCtaUrl = sanitizeCtaUrl(ctaUrl);
 
   let recipients = [];
 
   switch (audienceType) {
     case 'SINGLE_STUDENT': {
       if (!studentId) throw new AppError('Please select a student', 400);
-      const student = await prisma.student.findUnique({
-        where: { id: studentId },
+      const student = await prisma.student.findFirst({
+        where: {
+          id: studentId,
+          deletedAt: null,
+          ...(companyId ? { branch: { companyId, deletedAt: null } } : {}),
+        },
         select: { id: true, firstName: true, lastName: true, email: true, studentCode: true },
       });
       if (!student || !student.email) throw new AppError('Selected student does not have a valid email', 400);
@@ -552,7 +583,10 @@ export const dispatchCustomEmail = asyncHandler(async (req, res) => {
 
     case 'ALL_STUDENTS': {
       const allStudents = await prisma.student.findMany({
-        where: { deletedAt: null },
+        where: {
+          deletedAt: null,
+          ...(companyId ? { branch: { companyId, deletedAt: null } } : {}),
+        },
         select: { id: true, firstName: true, lastName: true, email: true, studentCode: true },
       });
       for (const s of allStudents) {
@@ -570,7 +604,12 @@ export const dispatchCustomEmail = asyncHandler(async (req, res) => {
     case 'ROLE_STAFF': {
       if (!roleId) throw new AppError('Please select a staff role', 400);
       const roleUsers = await prisma.user.findMany({
-        where: { roleId, deletedAt: null, status: 'ACTIVE' },
+        where: {
+          roleId,
+          deletedAt: null,
+          status: 'ACTIVE',
+          ...(companyId ? { companyId } : {}),
+        },
         select: { id: true, firstName: true, lastName: true, email: true },
       });
       for (const u of roleUsers) {
@@ -587,8 +626,12 @@ export const dispatchCustomEmail = asyncHandler(async (req, res) => {
 
     case 'SINGLE_STAFF': {
       if (!staffId) throw new AppError('Please select a staff member', 400);
-      const staffUser = await prisma.user.findUnique({
-        where: { id: staffId },
+      const staffUser = await prisma.user.findFirst({
+        where: {
+          id: staffId,
+          deletedAt: null,
+          ...(companyId ? { companyId } : {}),
+        },
         select: { id: true, firstName: true, lastName: true, email: true },
       });
       if (!staffUser || !staffUser.email) throw new AppError('Selected staff member has no email', 400);
@@ -652,7 +695,7 @@ export const dispatchCustomEmail = asyncHandler(async (req, res) => {
       preheader: message ? message.slice(0, 100) : 'Notice from 3ni InfoTech',
       bodyHtml,
       ctaText: ctaText ? ctaText.trim() : null,
-      ctaUrl: ctaUrl ? ctaUrl.trim() : null,
+      ctaUrl: safeCtaUrl,
       company: brand,
     });
 
@@ -691,6 +734,7 @@ export const dispatchCustomEmail = asyncHandler(async (req, res) => {
         email: { in: recipientEmails },
         deletedAt: null,
         status: 'ACTIVE',
+        ...(companyId ? { companyId } : {}),
         id: { not: req.user?.id }, // Don't notify the sender themselves
       },
       select: { id: true },
@@ -784,11 +828,13 @@ export const dispatchCustomEmail = asyncHandler(async (req, res) => {
  */
 export const getEmailHistory = asyncHandler(async (req, res) => {
   const user = req.user;
+  const companyId = requireTenantCompany(user);
   const isSuperOrCompanyAdmin = ['super_admin', 'company_admin'].includes(user?.role?.slug);
 
   const where = {
     action: 'EMAIL_DISPATCH',
     ...(!isSuperOrCompanyAdmin ? { userId: user.id } : {}),
+    ...(!isPlatformGlobalUser(user) && companyId ? { user: { companyId } } : {}),
   };
 
   const logs = await prisma.activity.findMany({
@@ -857,10 +903,17 @@ export const getEmailHistory = asyncHandler(async (req, res) => {
 export const deleteEmailHistory = asyncHandler(async (req, res) => {
   const { id } = req.params;
   const user = req.user;
+  const companyId = requireTenantCompany(user);
   const isSuperOrCompanyAdmin = ['super_admin', 'company_admin'].includes(user?.role?.slug);
 
-  const existing = await prisma.activity.findUnique({ where: { id } });
+  const existing = await prisma.activity.findUnique({
+    where: { id },
+    include: { user: { select: { companyId: true } } },
+  });
   if (!existing || existing.action !== 'EMAIL_DISPATCH') {
+    throw new AppError('Email log record not found', 404);
+  }
+  if (!isPlatformGlobalUser(user) && companyId && existing.user?.companyId && existing.user.companyId !== companyId) {
     throw new AppError('Email log record not found', 404);
   }
 

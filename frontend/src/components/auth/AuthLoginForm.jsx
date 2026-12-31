@@ -18,18 +18,24 @@ import {
 import { MESSAGES } from '../../config/messages';
 import { PORTAL_META, PORTALS } from '../../config/portal.config';
 import { ROUTES } from '../../config/routes';
+import { useCompanyBrand } from '../../features/organization/CompanyRuntime';
 
 const loginSchema = z.object({
   email: z.string().email('Invalid email address'),
   password: z.string().min(1, 'Password is required'),
 });
 
+const IS_DEV = import.meta.env.DEV;
+
 function defaultLoginValues(portal, emailFromQuery) {
   if (emailFromQuery) {
     return {
       email: emailFromQuery,
-      password: portal === PORTALS.STUDENT ? '123' : '',
+      password: IS_DEV && portal === PORTALS.STUDENT ? '123' : '',
     };
+  }
+  if (!IS_DEV) {
+    return { email: '', password: '' };
   }
   if (portal === PORTALS.STUDENT) {
     return { email: 'kishan@gmail.com', password: '123' };
@@ -38,6 +44,9 @@ function defaultLoginValues(portal, emailFromQuery) {
 }
 
 export default function AuthLoginForm({ portal = PORTALS.ADMIN }) {
+  const brand = useCompanyBrand();
+  const { settings } = brand;
+  const companyName = brand.name;
   const meta = PORTAL_META[portal] || PORTAL_META[PORTALS.ADMIN];
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -51,12 +60,12 @@ export default function AuthLoginForm({ portal = PORTALS.ADMIN }) {
   const isStudent = portal === PORTALS.STUDENT;
   const isAgent = portal === PORTALS.AGENT;
 
-  const cardTitle = isStudent ? 'Student Portal' : isAgent ? 'Agent Portal' : 'Welcome Back';
+  const cardTitle = null;
   const cardSubtitle = isStudent
-    ? 'Sign in to access your student account'
+    ? 'Student Portal'
     : isAgent
-      ? 'Sign in to access your partner portal'
-      : 'Sign in to your CRM workspace';
+      ? 'Agent Portal'
+      : null;
 
   const { register, handleSubmit, setValue, formState: { errors } } = useForm({
     resolver: zodResolver(loginSchema),
@@ -86,15 +95,15 @@ export default function AuthLoginForm({ portal = PORTALS.ADMIN }) {
           <button
             type="button"
             onClick={() => setDemoMenuOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/90 dark:bg-slate-900/90 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-md backdrop-blur-md hover:bg-white dark:hover:bg-slate-800 transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/95 text-slate-700 border border-slate-200 shadow-md backdrop-blur-md hover:bg-white transition-all cursor-pointer"
           >
             <FiZap className="w-3.5 h-3.5 text-amber-500" />
-            <span>Portals & Demo</span>
+            <span>Portals &amp; Demo</span>
             <FiChevronDown className={`w-3.5 h-3.5 transition-transform ${demoMenuOpen ? 'rotate-180' : ''}`} />
           </button>
 
           {demoMenuOpen && (
-            <div className="absolute right-0 mt-2 w-72 p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl z-50">
+            <div className="absolute right-0 mt-2 w-72 p-3 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50">
               <div className="mb-3">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 px-1">
                   CRM Portals
@@ -144,23 +153,24 @@ export default function AuthLoginForm({ portal = PORTALS.ADMIN }) {
                 </div>
               </div>
 
-              <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800">
+              {IS_DEV && (
+              <div className="pt-2.5 border-t border-slate-100">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 px-1">
-                  1-Click Demo Fill
+                  1-Click Demo Fill (Dev)
                 </div>
                 <div className="space-y-1">
                   <button
                     type="button"
                     onClick={() => {
-                      setValue('email', 'admin@crm.com');
+                      setValue('email', brand.email || 'admin@crm.com');
                       setValue('password', 'Admin@123');
                       setDemoMenuOpen(false);
                     }}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-slate-100 transition-colors cursor-pointer"
                   >
                     <div>
-                      <div className="font-semibold text-slate-800 dark:text-slate-200">Super Admin</div>
-                      <div className="text-[10px] text-slate-400">admin@crm.com</div>
+                      <div className="font-semibold text-slate-800">Super Admin</div>
+                      <div className="text-[10px] text-slate-500">{brand.email || 'admin@crm.com'}</div>
                     </div>
                     <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">Fill</span>
                   </button>
@@ -172,11 +182,11 @@ export default function AuthLoginForm({ portal = PORTALS.ADMIN }) {
                       setValue('password', '123');
                       setDemoMenuOpen(false);
                     }}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-slate-100 transition-colors cursor-pointer"
                   >
                     <div>
-                      <div className="font-semibold text-slate-800 dark:text-slate-200">Receptionist</div>
-                      <div className="text-[10px] text-slate-400">reception.hq@3niinfotech.com</div>
+                      <div className="font-semibold text-slate-800">Receptionist</div>
+                      <div className="text-[10px] text-slate-500">reception.hq@3niinfotech.com</div>
                     </div>
                     <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">Fill</span>
                   </button>
@@ -188,16 +198,17 @@ export default function AuthLoginForm({ portal = PORTALS.ADMIN }) {
                       setValue('password', '123');
                       setDemoMenuOpen(false);
                     }}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-left hover:bg-slate-100 transition-colors cursor-pointer"
                   >
                     <div>
-                      <div className="font-semibold text-slate-800 dark:text-slate-200">Student</div>
-                      <div className="text-[10px] text-slate-400">kishan@gmail.com</div>
+                      <div className="font-semibold text-slate-800">Student</div>
+                      <div className="text-[10px] text-slate-500">kishan@gmail.com</div>
                     </div>
                     <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">Fill</span>
                   </button>
                 </div>
               </div>
+              )}
             </div>
           )}
         </div>
@@ -241,7 +252,7 @@ export default function AuthLoginForm({ portal = PORTALS.ADMIN }) {
               {isStudent && (
                 <Link
                   to={ROUTES.FORGOT_PASSWORD_STUDENT}
-                  className="text-xs text-blue-600 hover:text-blue-700 dark:text-blue-400 font-medium"
+                  className="text-xs text-blue-600 hover:text-blue-700 font-medium"
                 >
                   Forgot password?
                 </Link>

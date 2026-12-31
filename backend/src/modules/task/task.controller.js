@@ -2,11 +2,37 @@ import { asyncHandler, sendSuccess } from '../../utils/response.util.js';
 import { taskService } from './task.service.js';
 
 export const createTask = asyncHandler(async (req, res) => {
+  const {
+    title,
+    description,
+    category,
+    priority,
+    dueDate,
+    branchId,
+    assignedToId,
+    studentId,
+    enquiryId,
+    applicationId,
+    visaId,
+    documentId,
+    leadId,
+  } = req.body || {};
   const result = await taskService.createTask({
-    ...req.body,
+    title,
+    description,
+    category,
+    priority,
+    dueDate,
     companyId: req.user.companyId,
-    branchId: req.body.branchId || req.user.branchId,
+    branchId: branchId || req.user.branchId,
+    assignedToId,
     createdById: req.user.id,
+    studentId,
+    enquiryId,
+    applicationId,
+    visaId,
+    documentId,
+    leadId,
   });
   sendSuccess(res, result, 'Task created successfully', 201);
 });
